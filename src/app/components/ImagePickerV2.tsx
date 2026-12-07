@@ -13,6 +13,7 @@ import {
   CheckCircle,
   Trash2,
   ImageIcon,
+  Footprints,
 } from "lucide-react";
 import type { ProductImage } from "../types/product";
 import { useAuth } from "../store/AuthContext";
@@ -28,6 +29,7 @@ type PendingImage = {
   url: string;
   alt: string;
   isPrimary: boolean;
+  isTryon?: boolean;
   _pending: true;
   _file: File;
 };
@@ -123,7 +125,13 @@ export function ImagePickerV2({
       );
       return orig && orig.isPrimary !== u.isPrimary;
     });
-    if (!hasNewImages && !hasRemovedImages && !hasPrimaryChange) return null;
+    const hasTryonChange = uploaded.some((u) => {
+      const orig = images.find(
+        (i) => getImageFingerprint(i) === getImageFingerprint(u),
+      );
+      return orig && Boolean(orig.isTryon) !== Boolean(u.isTryon);
+    });
+    if (!hasNewImages && !hasRemovedImages && !hasPrimaryChange && !hasTryonChange) return null;
     if (!hasNewImages)
       return uploaded.map(({ _pending, ...rest }) => rest as ProductImage);
     setUploadingIds(new Set(pending.map((p) => p.id)));
@@ -142,6 +150,7 @@ export function ImagePickerV2({
         url: up?.publicUrl ?? img.url,
         alt: img.alt,
         isPrimary: up?.isPrimary ?? img.isPrimary,
+        isTryon: Boolean(img.isTryon),
         key: up?.key,
       };
     });
@@ -205,6 +214,14 @@ export function ImagePickerV2({
     setAllImages((prev) =>
       prev.map((img) => ({ ...img, isPrimary: img.id === id })),
     );
+
+  // Solo una foto por color puede ser la del probador. Volver a tocarla la quita
+  // (entonces el probador usa la principal).
+  const handleToggleTryon = (id: string) =>
+    setAllImages((prev) => {
+      const wasTryon = prev.find((img) => img.id === id)?.isTryon;
+      return prev.map((img) => ({ ...img, isTryon: !wasTryon && img.id === id }));
+    });
   const handleDragOver = (e: DragEvent) => {
     e.preventDefault();
     setIsDragging(true);
@@ -387,29 +404,63 @@ export function ImagePickerV2({
                     </button>
                   )}
 
-                  {/* Botón hacer principal */}
-                  {canUpload && !image.isPrimary && !isUploading && (
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleSetPrimary(image.id);
-                      }}
-                      className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 px-3 py-2 bg-white text-gray-900 rounded-md text-sm font-medium hover:bg-gray-100 flex items-center gap-1.5 shadow-lg transition-all"
+                  {/* Badge probador */}
+                  {image.isTryon && (
+                    <div
+                      className="absolute bottom-2 right-2 flex items-center gap-1 bg-purple-600 text-white text-xs px-2 py-1 rounded shadow-lg"
+                      style={{ zIndex: 40 }}
+                      title="El probador virtual usa esta foto"
+                    >
+                      <Footprints className="w-3 h-3" />
+                      Probador
+                    </div>
+                  )}
+
+                  {/* Botones al pasar el mouse: principal y probador */}
+                  {canUpload && !isUploading && (
+                    <div
+                      className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 flex flex-col gap-1.5 items-stretch transition-all"
                       style={{
                         zIndex: 20,
                         opacity: isHovered ? 1 : 0,
                         visibility: isHovered ? "visible" : "hidden",
                       }}
                     >
-                      <Star className="w-4 h-4" />
-                      Hacer principal
-                    </button>
+                      {!image.isPrimary && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleSetPrimary(image.id);
+                          }}
+                          className="px-3 py-1.5 bg-white text-gray-900 rounded-md text-xs font-medium hover:bg-gray-100 flex items-center justify-center gap-1.5 shadow-lg whitespace-nowrap"
+                        >
+                          <Star className="w-3.5 h-3.5" />
+                          Hacer principal
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleToggleTryon(image.id);
+                        }}
+                        className="px-3 py-1.5 bg-white text-purple-700 rounded-md text-xs font-medium hover:bg-purple-50 flex items-center justify-center gap-1.5 shadow-lg whitespace-nowrap"
+                        title="Foto de estudio, bota completa y de lado: es la que ve el probador virtual"
+                      >
+                        <Footprints className="w-3.5 h-3.5" />
+                        {image.isTryon ? "Quitar del probador" : "Usar para probador"}
+                      </button>
+                    </div>
                   )}
                 </div>
               );
             })}
           </div>
+          <p className="text-xs text-gray-500 mt-2">
+            Probador virtual: usa la foto marcada como <span className="font-medium text-purple-700">Probador</span>;
+            si no marcas ninguna, usa la principal. Lo ideal: foto de estudio, bota completa y de lado.
+          </p>
         </div>
       )}
 
