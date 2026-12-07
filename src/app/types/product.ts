@@ -8,6 +8,8 @@ export interface ProductImage {
   key?: string;
   alt?: string;
   isPrimary: boolean;
+  /** "Usar para probador": la foto que el probador virtual manda a FASHN. Si ninguna, usa la principal. */
+  isTryon?: boolean;
 }
 
 export interface ColorGroup {
