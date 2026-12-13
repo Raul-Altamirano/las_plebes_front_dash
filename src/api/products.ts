@@ -45,6 +45,16 @@ export async function getProduct(id: string) {
   });
 }
 
+/** Siguiente SKU libre, calculado en el backend (cuenta también productos borrados). */
+export async function getNextSku() {
+  const res = await apiFetch<{ data?: { sku: string; number: number; prefix: string }; sku?: string }>(
+    `${BASE}/next-sku`,
+    { label: "products.nextSku" },
+  );
+  const data = (res as any)?.data ?? res;
+  return data as { sku: string; number: number; prefix: string };
+}
+
 export async function createProduct(payload: CreateProductPayload) {
   return apiFetch<{ id: string }>(BASE, {
     method: "POST",
