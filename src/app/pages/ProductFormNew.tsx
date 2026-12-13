@@ -23,7 +23,6 @@ import {
   SKU_CONFIG,
   buildSkuRegex,
   buildSkuPlaceholder,
-  buildVariantSku,
 } from "../config/skuConfig";
 import { VariantEditor } from "../components/VariantEditor";
 import {
@@ -47,7 +46,7 @@ import type {
 import { Switch } from "../components/ui/switch";
 import { Label } from "../components/ui/label";
 import { useEnsureLoaded } from '../hooks/useEnsureLoaded';
-import { getNextSku } from "../../api/products";
+import { getNextSku, getProduct } from "../../api/products";
 
 const haveVariantsChanged = (
   original: ProductVariant[] | undefined,
@@ -203,25 +202,37 @@ export function ProductForm() {
   const [originalProduct, setOriginalProduct] = useState<Product | null>(null);
   const [initialized, setInitialized] = useState(false);
 
-  // Load product data in edit mode
+  // Load product data in edit mode.
+  // Si la lista no está cargada (entraste directo o recargaste la página), se pide al backend.
   useEffect(() => {
-    if (isEdit && id && !initialized) {
-      const product = getById(id);
-      if (product) {
-        setFormData(product);
-        setOriginalProduct(product);
-        setInitialized(true);
-      } else {
+    if (!isEdit || !id || initialized) return;
+    const apply = (product: Product) => {
+      setFormData(product);
+      setOriginalProduct(product);
+      setInitialized(true);
+    };
+    const fromList = getById(id);
+    if (fromList) { apply(fromList); return; }
+    let cancelled = false;
+    getProduct(id)
+      .then((res) => {
+        if (cancelled) return;
+        const product = ((res as any)?.data ?? res) as Product;
+        if (product?.id) apply(product);
+        else throw new Error("vacío");
+      })
+      .catch(() => {
+        if (cancelled) return;
         showToast("error", "Producto no encontrado");
         navigate("/products");
-      }
-    }
+      });
+    return () => { cancelled = true; };
   }, [id, isEdit, initialized, getById, navigate, showToast]);
 
   // Track form changes
   useEffect(() => {
     if (isEdit) {
-      const original = getById(id!);
+      const original = originalProduct;
       if (original) {
         console.log("[useEffect] original.hasVariants:", original.hasVariants); // ← agrega
         console.log("[useEffect] formData.hasVariants:", formData.hasVariants); // ← agrega
@@ -237,7 +248,7 @@ export function ProductForm() {
         (formData.images && formData.images.length > 0);
       setIsDirty(Boolean(hasData));
     }
-  }, [formData, isEdit, id, getById]);
+  }, [formData, isEdit, originalProduct]);
 
   const handleChange = (field: keyof Product, value: any) => {
     setFormData((prev) => ({ ...prev, [field]: value }));
@@ -972,77 +983,6 @@ export function ProductForm() {
               )}
             </div>
             {/* Talla inicial — auto-genera primera variante */}
-            {!isEdit && (
-              <div className="space-y-3">
-                {/* Talla inicial */}
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">
-                    Talla inicial
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="Ej: 25, 25.5, 28"
-                    value={(formData.variants ?? [])[0]?.size || ""}
-                    onChange={(e) => {
-                      const size = e.target.value.replace(/[^0-9.]/g, "");
-                      const currentVariants = [...(formData.variants || [])];
-                      const parentSku = formData.sku || "";
-
-                      if (!size) {
-                        if (
-                          currentVariants.length === 1 &&
-                          !currentVariants[0].color &&
-                          (currentVariants[0].stock || 0) === 0
-                        ) {
-                          handleChange("variants", []);
-                          handleChange("hasVariants", false);
-                        } else if (currentVariants.length > 0) {
-                          currentVariants[0] = {
-                            ...currentVariants[0],
-                            size: undefined,
-                            sku: buildVariantSku(parentSku, undefined, 1),
-                          };
-                          handleChange("variants", currentVariants);
-                        }
-                        return;
-                      }
-
-                      if (currentVariants.length === 0) {
-                        const newVariant: ProductVariant = {
-                          id: Math.random().toString(36).substring(7),
-                          sku: buildVariantSku(parentSku, size, 1),
-                          size,
-                          colorId: undefined,
-                          color: undefined,
-                          colorHex: undefined,
-                          price: formData.price || 0,
-                          cost: formData.cost || 0,
-                          stock: formData.stock || 0,
-                          updatedAt: new Date().toISOString(),
-                        };
-                        handleChange("variants", [newVariant]);
-                        handleChange("hasVariants", true);
-                      } else {
-                        currentVariants[0] = {
-                          ...currentVariants[0],
-                          size,
-                          sku: buildVariantSku(parentSku, size, 1),
-                        };
-                        handleChange("variants", currentVariants);
-                        if (!formData.hasVariants)
-                          handleChange("hasVariants", true);
-                      }
-                    }}
-                    className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none"
-                  />
-                  <p className="mt-1 text-xs text-gray-500">
-                    Al agregar talla se crea automáticamente la primera variante
-                    vendible en la tienda
-                  </p>
-                </div>
-              </div>
-            )}
-
             {/* Category */}
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">
@@ -1365,6 +1305,7 @@ export function ProductForm() {
               }}
               productSku={formData.sku}
               productPrice={formData.price || 0}
+              productCost={formData.cost}
               productId={id}
               categoryId={formData.categoryId ?? undefined}
               productImages={displayImages}
