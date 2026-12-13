@@ -38,7 +38,7 @@ const pares = (n: number) => `${n} ${n === 1 ? "par" : "pares"}`;
 const defaultQty = (r: RestockRow) => Math.max(0, r.pendingRequests - r.onOrder);
 
 // ── Armar pedido ──────────────────────────────────────────────────────────────
-function BuildOrder({ canManage, onAdded }: { canManage: boolean; onAdded: () => void }) {
+function BuildOrder({ canManage, onAdded, reloadKey }: { canManage: boolean; onAdded: () => void; reloadKey: number }) {
   const { showToast } = useToast();
   const [params] = useSearchParams();
   const { categories, ensureLoaded: ensureCategories } = useCategoriesStore();
@@ -86,6 +86,9 @@ function BuildOrder({ canManage, onAdded }: { canManage: boolean; onAdded: () =>
   }, [q, supplierId, categoryId, onlyOut, withRequests]);
 
   useEffect(() => { void load(1); }, [load]);
+  // Si desde la Caja se agregaron encargos, se refresca "ya pedido"
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { if (reloadKey) { setQty({}); void load(1); } }, [reloadKey]);
 
   // Agrupado por producto para la tabla
   const groups = useMemo(() => {
@@ -293,6 +296,7 @@ export default function RestockPage() {
   const { hasPermission } = useAuth();
   const canManage = hasPermission("planning:manage");
   const [version, setVersion] = useState(0);
+  const [rowsKey, setRowsKey] = useState(0);
 
   const setView = (v: "build" | "orders") => {
     const next = new URLSearchParams(params);
@@ -309,7 +313,7 @@ export default function RestockPage() {
           <h1 className="text-2xl font-semibold text-gray-900">Planeación</h1>
           <p className="text-sm text-gray-500">Resurtido: arma tus pedidos a proveedores viendo cada modelo con su foto.</p>
         </div>
-        <RestockCart canManage={canManage} version={version} />
+        <RestockCart canManage={canManage} version={version} onChanged={() => { setRowsKey((k) => k + 1); setVersion((v) => v + 1); }} />
       </div>
       <PlanningTabs />
       <div className="inline-flex bg-gray-100 rounded-lg p-1 gap-1">
@@ -317,7 +321,7 @@ export default function RestockPage() {
         <button type="button" className={sub(view === "orders")} onClick={() => setView("orders")}>Órdenes de surtido</button>
       </div>
       {view === "build"
-        ? <BuildOrder canManage={canManage} onAdded={() => setVersion((v) => v + 1)} />
+        ? <BuildOrder canManage={canManage} reloadKey={rowsKey} onAdded={() => setVersion((v) => v + 1)} />
         : <OrdersList version={version} />}
     </div>
   );

@@ -2,7 +2,7 @@
 // y texto para WhatsApp. Los modelos nuevos se dan de alta en Productos y se agregan desde "Armar pedido".
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
-import { Check, ChevronLeft, Copy, MessageCircle, Trash2, X } from "lucide-react";
+import { Check, ChevronLeft, Copy, FileText, MessageCircle, Trash2, X } from "lucide-react";
 import { useAuth } from "../store/AuthContext";
 import { useToast } from "../store/ToastContext";
 import { Button } from "../components/ui/button";
@@ -19,6 +19,7 @@ import {
 import { dateShort, money } from "./PlanningPage";
 import { PaymentPill, POStatusPill } from "./RestockPage";
 import { PaymentsCard } from "../components/planning/PaymentsCard";
+import { PdfPreviewDialog } from "../components/planning/PdfPreviewDialog";
 
 const errMsg = api.errorMessage;
 const ACTION_LABEL: Partial<Record<POStatus, string>> = {
@@ -49,6 +50,7 @@ export default function PurchaseOrderDetail() {
   const [receiving, setReceiving] = useState(false);
   const [received, setReceived] = useState<Record<string, number>>({});
   const [copied, setCopied] = useState(false);
+  const [pdfOpen, setPdfOpen] = useState(false);
 
   const fill = (o: PurchaseOrder) => {
     setPo(o); setLines(o.lines); setSupplierId(o.supplier.id); setNotes(o.notes ?? ""); setExpectedDate(toInputDate(o.expectedDate)); setDirty(false);
@@ -299,6 +301,7 @@ export default function PurchaseOrderDetail() {
               <p className="text-sm font-semibold text-gray-900">Mandar al proveedor</p>
               <pre className="text-xs whitespace-pre-wrap bg-gray-50 border border-gray-200 rounded p-2 max-h-64 overflow-auto font-sans">{waText}</pre>
               <div className="flex flex-wrap gap-2">
+                <Button variant="outline" size="sm" onClick={() => setPdfOpen(true)}><FileText className="w-4 h-4" />PDF para proveedor</Button>
                 <Button variant="outline" size="sm" onClick={() => void copy()}>{copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}{copied ? "Copiado" : "Copiar para WhatsApp"}</Button>
                 {waLink && (
                   <a href={waLink} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 h-8 px-3 rounded-md text-sm bg-emerald-600 text-white hover:bg-emerald-700">
@@ -345,6 +348,7 @@ export default function PurchaseOrderDetail() {
           </div>
         </DialogContent>
       </Dialog>
+      <PdfPreviewDialog orders={[{ id: po.id, folio: po.folio, supplierName: po.supplier.name }]} open={pdfOpen} onClose={() => setPdfOpen(false)} />
     </div>
   );
 }
