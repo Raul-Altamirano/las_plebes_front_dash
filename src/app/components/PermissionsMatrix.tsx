@@ -40,6 +40,10 @@ const PERMISSION_GROUPS: Record<string, { label: string; permissions: Permission
       'category:archive',
     ],
   },
+  colors: {
+    label: 'Colores',
+    permissions: ['category:manage'],
+  },
   promotions: {
     label: 'Promociones',
     permissions: [
@@ -47,6 +51,7 @@ const PERMISSION_GROUPS: Record<string, { label: string; permissions: Permission
       'promo:create',
       'promo:update',
       'promo:toggle',
+      'promo:delete',
     ],
   },
   coupons: {
@@ -56,6 +61,7 @@ const PERMISSION_GROUPS: Record<string, { label: string; permissions: Permission
       'coupon:create',
       'coupon:update',
       'coupon:toggle',
+      'coupon:delete',
     ],
   },
   orders: {
@@ -94,6 +100,22 @@ const PERMISSION_GROUPS: Record<string, { label: string; permissions: Permission
       'rma:cancel',
     ],
   },
+  payments: {
+    label: 'Pagos',
+    permissions: [
+      'payments:read',
+      'payments:manage',
+    ],
+  },
+  marketplaces: {
+    label: 'Marketplaces (Facebook / Meta)',
+    permissions: [
+      'meta:read',
+      'marketplace:connect',
+      'meta:sync',
+      'meta:unpublish',
+    ],
+  },
   users: {
     label: 'Usuarios y Roles',
     permissions: [
@@ -124,14 +146,17 @@ const PERMISSION_LABELS: Record<Permission, string> = {
   'category:create': 'Crear categorías',
   'category:update': 'Editar categorías',
   'category:archive': 'Archivar categorías',
+  'category:manage': 'Crear, editar y borrar colores',
   'promo:read': 'Ver promociones',
   'promo:create': 'Crear promociones',
   'promo:update': 'Editar promociones',
   'promo:toggle': 'Activar/desactivar',
+  'promo:delete': 'Eliminar promociones',
   'coupon:read': 'Ver cupones',
   'coupon:create': 'Crear cupones',
   'coupon:update': 'Editar cupones',
   'coupon:toggle': 'Activar/desactivar',
+  'coupon:delete': 'Eliminar cupones',
   'order:read': 'Ver pedidos',
   'order:create': 'Crear pedidos',
   'order:update': 'Editar pedidos',
@@ -153,6 +178,22 @@ const PERMISSION_LABELS: Record<Permission, string> = {
   'settings:read': 'Ver configuración',
   'audit:read': 'Ver auditoría',
   'report:export': 'Exportar reportes',
+  'payments:read': 'Ver pagos y pasarelas',
+  'payments:manage': 'Configurar pasarelas de pago',
+  'meta:read': 'Ver Marketplaces',
+  'marketplace:connect': 'Conectar/desconectar Facebook',
+  'meta:sync': 'Publicar productos en Meta',
+  'meta:unpublish': 'Quitar productos de Meta',
+  // Sin casilla todavía (no están en ningún grupo), pero el tipo exige etiqueta
+  'coverage:read': 'Ver cobertura',
+  'coverage:update': 'Editar cobertura',
+  'coverage:import': 'Importar cobertura',
+  'coverage:export': 'Exportar cobertura',
+  'audit:purge': 'Purgar auditoría',
+  'notes:read': 'Ver notas',
+  'notes:create': 'Crear notas',
+  'notes:update': 'Editar notas',
+  'notes:delete': 'Eliminar notas',
 };
 
 export function PermissionsMatrix({ selectedPermissions, onChange, disabled }: PermissionsMatrixProps) {

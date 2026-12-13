@@ -11,14 +11,17 @@ export type Permission =
   | 'category:create'
   | 'category:update'
   | 'category:archive'
+  | 'category:manage'  // Crear/editar/borrar colores
   | 'promo:read'
   | 'promo:create'
   | 'promo:update'
   | 'promo:toggle'
+  | 'promo:delete'
   | 'coupon:read'
   | 'coupon:create'
   | 'coupon:update'
   | 'coupon:toggle'
+  | 'coupon:delete'
   | 'order:read'
   | 'order:create'
   | 'order:update'
@@ -45,7 +48,12 @@ export type Permission =
   | 'audit:read'
   | 'audit:purge'      // Purgar eventos antiguos
   | 'report:export'
+  | 'payments:read'    // Ver pagos y pasarelas
+  | 'payments:manage'  // Configurar pasarelas
+  | 'marketplace:connect' // Conectar/desconectar Facebook
   | 'meta:read'
+  | 'meta:sync'        // Publicar/sincronizar al catálogo de Meta
+  | 'meta:unpublish'   // Quitar productos del catálogo de Meta
   | 'notes:read'
   | 'notes:create'
   | 'notes:update'
