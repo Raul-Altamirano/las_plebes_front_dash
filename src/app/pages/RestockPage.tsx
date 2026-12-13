@@ -1,5 +1,6 @@
 // Planeación · Resurtido: armar pedidos a proveedores (con miniatura) y ver las órdenes de surtido.
-// Sin mínimos de stock: las cantidades las decides tú. Lo vendido es solo de referencia.
+// Una fila por modelo; las tallas y colores se escogen en un modal. Sin mínimos de stock: las
+// cantidades las decides tú. Lo vendido es solo de referencia. Los modelos nuevos se dan de alta en Productos.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { Loader2, Plus, Search, ShoppingCart } from "lucide-react";
@@ -11,7 +12,8 @@ import { useDebounce } from "../hooks/useDebounce";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { PlanningTabs } from "../components/planning/PlanningTabs";
-import { ColorDot, Thumb } from "../components/planning/Thumb";
+import { Thumb } from "../components/planning/Thumb";
+import { RestockProductCard, VariantPickerModal } from "../components/planning/VariantPicker";
 import { SupplierSelect, selectCls, useSuppliers } from "../components/planning/CatalogPickers";
 import * as api from "../services/restockApi";
 import { PO_OPEN, PO_STATUS_LABEL, PO_STATUS_STYLE, type POStatus, type PurchaseOrder, type RestockRow } from "../types/restock";
@@ -55,6 +57,7 @@ function BuildOrder({ canManage, onAdded }: { canManage: boolean; onAdded: () =>
   const [seen, setSeen] = useState<Record<string, RestockRow>>({});
   const [noSupplierTarget, setNoSupplierTarget] = useState<string | null>(null);
   const [adding, setAdding] = useState<string | null>(null);
+  const [openProduct, setOpenProduct] = useState<string | null>(null);
   const reqId = useRef(0);
 
   const load = useCallback(async (pg: number) => {
@@ -151,7 +154,7 @@ function BuildOrder({ canManage, onAdded }: { canManage: boolean; onAdded: () =>
         <label className="flex items-center gap-1.5 text-sm text-gray-700"><input type="checkbox" checked={withRequests} onChange={(e) => setWithRequests(e.target.checked)} />Solo con encargos</label>
       </div>
       <p className="text-xs text-gray-500">
-        La cantidad arranca con lo que piden tus encargos (menos lo que ya pediste); cámbiala como quieras. “Vendido” es de los últimos {days} días y solo es de referencia.
+        Toca un modelo para escoger color y tallas (solo las que tiene dadas de alta). Lo que piden tus encargos ya viene puesto (menos lo que ya pediste); cámbialo como quieras. “Vendido” es de los últimos {days} días y solo es de referencia.
       </p>
 
       {error && (
@@ -161,79 +164,22 @@ function BuildOrder({ canManage, onAdded }: { canManage: boolean; onAdded: () =>
         </div>
       )}
 
-      <div className="bg-white border border-gray-200 rounded-lg overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead className="bg-gray-50 text-gray-500 text-xs">
-            <tr>
-              <th className="text-left px-3 py-2">Modelo</th>
-              <th className="text-left px-3 py-2">Talla</th>
-              <th className="text-left px-3 py-2">Color</th>
-              <th className="text-right px-3 py-2">Stock</th>
-              <th className="text-right px-3 py-2" title="Solo de referencia">Vendido {days} d</th>
-              <th className="text-left px-3 py-2">Encargos</th>
-              <th className="text-left px-3 py-2">Ya pedido</th>
-              <th className="text-right px-3 py-2 w-28">Pedir</th>
-            </tr>
-          </thead>
-          <tbody>
-            {loading && rows.length === 0 && (
-              <tr><td colSpan={8} className="px-3 py-8 text-center text-gray-500"><Loader2 className="w-4 h-4 animate-spin inline mr-2" />Cargando productos…</td></tr>
-            )}
-            {!loading && rows.length === 0 && !error && (
-              <tr><td colSpan={8} className="px-3 py-8 text-center text-gray-400">No hay productos con estos filtros.</td></tr>
-            )}
-            {groups.map((g) => {
-              const first = g.rows[0];
-              return [
-                <tr key={`${g.productId}-h`} className="bg-gray-50/70 border-t border-gray-200">
-                  <td colSpan={8} className="px-3 py-2">
-                    <div className="flex items-center gap-3">
-                      <Thumb url={first.thumbUrl} alt={first.productName} size={40} />
-                      <div className="min-w-0">
-                        <Link to={`/products/${first.productId}/edit`} className="font-medium text-gray-900 hover:underline">{first.productName}</Link>
-                        <div className="text-xs text-gray-500">
-                          {first.productSku ?? "sin SKU"} · {first.supplierName ?? <span className="text-amber-700">sin proveedor</span>}
-                        </div>
-                      </div>
-                    </div>
-                  </td>
-                </tr>,
-                ...g.rows.map((r) => {
-                  const n = qty[r.key] ?? 0;
-                  return (
-                    <tr key={r.key} className={`border-t border-gray-100 ${n > 0 ? "bg-blue-50/40" : ""}`}>
-                      <td className="px-3 py-1.5">
-                        <div className="flex items-center gap-2 pl-6">
-                          <Thumb url={r.thumbUrl} alt={`${r.productName} ${r.colorName ?? ""}`} size={34} />
-                          <span className="text-xs text-gray-500 font-mono">{r.sku ?? "—"}</span>
-                        </div>
-                      </td>
-                      <td className="px-3 py-1.5 font-medium text-gray-900">{r.size ?? "—"}</td>
-                      <td className="px-3 py-1.5"><ColorDot hex={r.colorHex} name={r.colorName} /></td>
-                      <td className={`px-3 py-1.5 text-right font-medium ${r.stock <= 0 ? "text-red-600" : "text-gray-900"}`}>{r.stock}</td>
-                      <td className="px-3 py-1.5 text-right text-gray-400">{r.sold || "—"}</td>
-                      <td className="px-3 py-1.5">
-                        {r.pendingRequests > 0
-                          ? <span className="inline-block px-2 py-0.5 rounded-full text-xs bg-amber-50 text-amber-800 border border-amber-200" title={r.requestFolios.join(", ")}>{r.pendingRequests} en encargos</span>
-                          : <span className="text-gray-300">—</span>}
-                      </td>
-                      <td className="px-3 py-1.5">
-                        {r.onOrder > 0
-                          ? <span className="inline-block px-2 py-0.5 rounded-full text-xs bg-blue-50 text-blue-800 border border-blue-200" title={r.onOrderFolios.join(", ")}>{r.onOrder} pedidos</span>
-                          : <span className="text-gray-300">—</span>}
-                      </td>
-                      <td className="px-3 py-1.5 text-right">
-                        <Input type="number" min={0} max={999} value={n} disabled={!canManage} aria-label={`Pedir ${r.productName} talla ${r.size ?? ""} ${r.colorName ?? ""}`}
-                          className="w-20 ml-auto text-right" onChange={(e) => setRowQty(r.key, Number(e.target.value))} onFocus={(e) => e.target.select()} />
-                      </td>
-                    </tr>
-                  );
-                }),
-              ];
-            })}
-          </tbody>
-        </table>
+      <div className="bg-white border border-gray-200 rounded-lg">
+        {loading && rows.length === 0 && (
+          <p className="px-3 py-8 text-center text-sm text-gray-500"><Loader2 className="w-4 h-4 animate-spin inline mr-2" />Cargando productos…</p>
+        )}
+        {!loading && rows.length === 0 && !error && (
+          <p className="px-3 py-8 text-center text-sm text-gray-400">No hay productos con estos filtros.</p>
+        )}
+        {groups.map((g) => (
+          <RestockProductCard key={g.productId} rows={g.rows} qty={qty} canManage={canManage} onOpen={() => setOpenProduct(g.productId)} />
+        ))}
       </div>
+      <VariantPickerModal
+        rows={openProduct ? groups.find((g) => g.productId === openProduct)?.rows ?? null : null}
+        qty={qty} canManage={canManage} days={days}
+        onChange={setRowQty} onClose={() => setOpenProduct(null)}
+      />
       {page < totalPages && (
         <div className="text-center">
           <Button variant="outline" onClick={() => void load(page + 1)} disabled={loading}>
@@ -272,7 +218,7 @@ function BuildOrder({ canManage, onAdded }: { canManage: boolean; onAdded: () =>
 // ── Órdenes de surtido ────────────────────────────────────────────────────────
 type OrdersFilter = "OPEN" | POStatus | "ALL";
 
-function OrdersList({ canManage, version }: { canManage: boolean; version: number }) {
+function OrdersList({ version }: { version: number }) {
   const navigate = useNavigate();
   const [orders, setOrders] = useState<PurchaseOrder[]>([]);
   const [loading, setLoading] = useState(true);
@@ -322,7 +268,6 @@ function OrdersList({ canManage, version }: { canManage: boolean; version: numbe
           <Search className="w-4 h-4 text-gray-400 absolute left-2 top-2.5" />
           <Input className="pl-8" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Buscar folio, proveedor, modelo…" />
         </div>
-        {canManage && <Button variant="outline" onClick={() => navigate("/planning/purchase-orders/new")}><Plus className="w-4 h-4 mr-1" />Orden de modelos nuevos</Button>}
       </div>
       {error && (
         <div className="flex items-center gap-3 text-sm text-red-700 bg-red-50 border border-red-200 rounded px-3 py-2">
@@ -401,7 +346,7 @@ export default function RestockPage() {
       </div>
       {view === "build"
         ? <BuildOrder canManage={canManage} onAdded={() => setVersion((v) => v + 1)} />
-        : <OrdersList canManage={canManage} version={version} />}
+        : <OrdersList version={version} />}
     </div>
   );
 }

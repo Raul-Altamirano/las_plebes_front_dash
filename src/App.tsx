@@ -163,7 +163,6 @@ function AppLayout() {
               <Route path="/planning/requests/new" element={<RequirePermission permission="planning:manage"><PlanningRequestForm /></RequirePermission>} />
               <Route path="/planning/requests/:id" element={<RequirePermission permission="planning:read"><PlanningRequestDetail /></RequirePermission>} />
               <Route path="/planning/restock" element={<RequirePermission permission="planning:read"><RestockPage /></RequirePermission>} />
-              <Route path="/planning/purchase-orders/new" element={<RequirePermission permission="planning:manage"><PurchaseOrderDetail /></RequirePermission>} />
               <Route path="/planning/purchase-orders/:id" element={<RequirePermission permission="planning:read"><PurchaseOrderDetail /></RequirePermission>} />
               <Route path="/planning/requests/:id/edit" element={<RequirePermission permission="planning:manage"><PlanningRequestForm /></RequirePermission>} />
 
