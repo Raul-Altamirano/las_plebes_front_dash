@@ -12,10 +12,10 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import {
   DEPOSIT_METHOD_LABEL, REQUEST_STATUS_LABEL, REQUEST_TRANSITIONS, type PlanningRequest, type RequestStatus,
 } from "../types/planning";
-import { StatusPill, dateShort, lineLabel, money } from "./PlanningPage";
+import { StatusPill, WhereTag, dateShort, lineLabel, money } from "./PlanningPage";
 
 const ACTION_LABEL: Partial<Record<RequestStatus, string>> = {
-  IN_RESTOCK: "Pasar a En resurtido",
+  IN_RESTOCK: "Regresar a En resurtido",
   ARRIVED: "Marcar que llegó",
   PURCHASED: "Marcar como comprado",
   PENDING: "Regresar a Pendiente",
@@ -73,7 +73,10 @@ export default function PlanningRequestDetail() {
 
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold text-gray-900 flex items-center gap-3">{req.folio} <StatusPill status={req.status} /></h1>
+          <h1 className="text-2xl font-semibold text-gray-900 flex flex-wrap items-center gap-3">{req.folio} <StatusPill status={req.status} /><WhereTag req={req} withLink /></h1>
+          {req.status === "PENDING" && (req.inCart ?? []).length === 0 && (
+            <p className="text-sm text-gray-500">Para pedirlo, agrégalo desde <Link to="/planning/restock" className="text-blue-600 underline">Resurtido → Caja</Link>. Pasa a En resurtido solo al terminar el pedido.</p>
+          )}
           <p className="text-sm text-gray-500">Creado {dateShort(req.createdAt)}{req.dueDate && ` · compromiso ${dateShort(req.dueDate)}`}{req.orderNumber && ` · pedido ${req.orderNumber}`}</p>
         </div>
         {canManage && !terminal && (

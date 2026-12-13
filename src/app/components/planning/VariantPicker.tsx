@@ -47,6 +47,7 @@ export function RestockProductCard({ rows, qty, canManage, onOpen }: {
   const stock = rows.reduce((s, r) => s + r.stock, 0);
   const enc = rows.reduce((s, r) => s + r.pendingRequests, 0);
   const ped = rows.reduce((s, r) => s + r.onOrder, 0);
+  const caja = rows.reduce((s, r) => s + (r.inCart ?? 0), 0);
   const sold = rows.reduce((s, r) => s + r.sold, 0);
   const picked = rows.reduce((s, r) => s + (qty[r.key] ?? 0), 0);
   const sizes = new Set(rows.map((r) => r.size).filter(Boolean)).size;
@@ -74,7 +75,8 @@ export function RestockProductCard({ rows, qty, canManage, onOpen }: {
           <span>stock {stock}</span>
           {out > 0 && <span className="text-red-600">{hasVariants ? `${out} de ${rows.length} agotadas` : "agotado"}</span>}
           {enc > 0 && <span className="px-1.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200">{enc} en encargos</span>}
-          {ped > 0 && <span className="px-1.5 rounded-full bg-blue-50 text-blue-800 border border-blue-200">{ped} ya pedidos</span>}
+          {caja > 0 && <span className="px-1.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200">🧺 {caja} en la Caja</span>}
+          {ped > 0 && <span className="px-1.5 rounded-full bg-blue-50 text-blue-800 border border-blue-200" title="Ya se mandó al proveedor y no ha llegado">{ped} {ped === 1 ? "pedido" : "pedidos"}</span>}
           {sold > 0 && <span className="text-gray-400">vendido 30 d: {sold}</span>}
         </div>
       </div>
@@ -153,12 +155,14 @@ export function VariantPickerModal({ rows, qty, canManage, onChange, onClose, on
               {colors.map((c) => {
                 const n = perColor(c.key);
                 const active = c.key === current?.key;
+                const inCaja = c.rows.some((r) => (r.inCart ?? 0) > 0);
                 return (
                   <button key={c.key} type="button" onClick={() => setColorSel(c.key)} title={c.name ?? "Sin color"}
                     className={`relative flex flex-col items-center gap-1 p-1 rounded-lg border-2 ${active ? "border-gray-900" : "border-transparent hover:border-gray-300"}`}>
                     <Thumb url={c.thumbUrl} alt={c.name ?? ""} size={52} />
                     <span className="text-xs text-gray-700"><ColorDot hex={c.hex} name={c.name ?? "Sin color"} /></span>
                     {n > 0 && <span className="absolute -top-1 -right-1 min-w-5 h-5 px-1 rounded-full bg-blue-600 text-white text-[11px] flex items-center justify-center">{n}</span>}
+                    {inCaja && <span className="absolute -top-1 -left-1 w-3.5 h-3.5 rounded-full bg-emerald-500 border-2 border-white" title="Tiene tallas en la Caja" />}
                   </button>
                 );
               })}
@@ -168,18 +172,26 @@ export function VariantPickerModal({ rows, qty, canManage, onChange, onClose, on
 
         {current && (
           <div className="space-y-2">
-            {hasVariants && <p className="text-sm text-gray-700">Tallas <span className="text-gray-400">(stock, encargos, ya pedido y vendido {days} d)</span></p>}
+            {hasVariants && (
+              <p className="text-sm text-gray-700 flex flex-wrap items-center gap-x-3">
+                <span>Tallas <span className="text-gray-400">(stock, encargos, Caja, pedido y vendido {days} d)</span></span>
+                <span className="inline-flex items-center gap-1 text-xs text-gray-500"><span className="w-3 h-3 rounded bg-emerald-100 border border-emerald-300" />ya en la Caja</span>
+                <span className="inline-flex items-center gap-1 text-xs text-gray-500"><span className="w-3 h-3 rounded bg-blue-100 border border-blue-400" />eligiendo ahora</span>
+              </p>
+            )}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               {current.rows.map((r) => {
                 const n = qty[r.key] ?? 0;
                 const label = `${first.productName} talla ${r.size ?? ""} ${r.colorName ?? ""}`.trim();
                 return (
-                  <div key={r.key} className={`rounded-lg border p-2 space-y-1.5 text-center ${n > 0 ? "border-blue-500 bg-blue-50" : "border-gray-200"}`}>
+                  <div key={r.key} className={`rounded-lg border-2 p-2 space-y-1.5 text-center ${
+                    (r.inCart ?? 0) > 0 ? (n > 0 ? "border-blue-500 bg-emerald-50" : "border-emerald-300 bg-emerald-50") : n > 0 ? "border-blue-500 bg-blue-50" : "border-gray-200"}`}>
                     <p className="text-lg font-semibold text-gray-900 leading-none">{r.size ?? (hasVariants ? "—" : "Única")}</p>
                     <p className={`text-xs ${r.stock <= 0 ? "text-red-600 font-medium" : "text-gray-600"}`}>{r.stock <= 0 ? "agotado" : `stock ${r.stock}`}</p>
                     <div className="flex flex-wrap justify-center gap-1 min-h-[18px] text-[11px]">
                       {r.pendingRequests > 0 && <span className="px-1 rounded bg-amber-50 text-amber-800 border border-amber-200" title={r.requestFolios.join(", ")}>{r.pendingRequests} enc.</span>}
-                      {r.onOrder > 0 && <span className="px-1 rounded bg-blue-50 text-blue-800 border border-blue-200" title={r.onOrderFolios.join(", ")}>{r.onOrder} ped.</span>}
+                      {(r.inCart ?? 0) > 0 && <span className="px-1 rounded bg-emerald-100 text-emerald-800 border border-emerald-300" title={(r.inCartFolios ?? []).join(", ")}>🧺 {r.inCart} en Caja</span>}
+                      {r.onOrder > 0 && <span className="px-1 rounded bg-white text-blue-800 border border-blue-200" title={`Ya pedido: ${r.onOrderFolios.join(", ")}`}>{r.onOrder} {r.onOrder === 1 ? "pedido" : "pedidos"}</span>}
                       {r.sold > 0 && <span className="text-gray-400">vend. {r.sold}</span>}
                     </div>
                     <Stepper value={n} onChange={(v) => set(r.key, v)} disabled={!canManage} label={`Pedir ${label}`} />

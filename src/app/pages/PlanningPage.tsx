@@ -26,6 +26,27 @@ export const money = (n?: number | null) =>
 export const dateShort = (d?: string | null) =>
   d ? new Date(d).toLocaleDateString("es-MX", { day: "numeric", month: "short", timeZone: "UTC" }) : "—";
 
+/** Dónde va el encargo: en la Caja (pedido en armado) o ya en un pedido enviado */
+export function WhereTag({ req, withLink = false }: { req: PlanningRequest; withLink?: boolean }) {
+  if (req.status === "PENDING" && (req.inCart ?? []).length > 0) {
+    return (
+      <span className="flex flex-wrap gap-1">
+        {req.inCart!.map((c) => {
+          const label = `🧺 En la Caja · ${c.folio}${c.supplierName ? ` · ${c.supplierName}` : ""}`;
+          const cls = "inline-block px-2 py-0.5 text-xs rounded-full border bg-emerald-50 text-emerald-800 border-emerald-200";
+          return withLink
+            ? <Link key={c.folio} to={`/planning/purchase-orders/${c.purchaseOrderId}`} onClick={(e) => e.stopPropagation()} className={`${cls} hover:underline`}>{label}</Link>
+            : <span key={c.folio} className={cls}>{label}</span>;
+        })}
+      </span>
+    );
+  }
+  if (req.status === "IN_RESTOCK" && req.purchaseOrderFolio) {
+    return <span className="inline-block px-2 py-0.5 text-xs rounded-full border bg-white text-blue-800 border-blue-200">Pedido {req.purchaseOrderFolio}</span>;
+  }
+  return null;
+}
+
 export function StatusPill({ status }: { status: RequestStatus }) {
   return <span className={`inline-block px-2 py-0.5 text-xs rounded-full border ${REQUEST_STATUS_STYLE[status]}`}>{REQUEST_STATUS_LABEL[status]}</span>;
 }
@@ -133,7 +154,7 @@ export default function PlanningPage() {
                       {lineLabel(r.lines[0])}
                       {r.lines.length > 1 && <span className="text-xs text-gray-400"> +{r.lines.length - 1} más</span>}
                     </td>
-                    <td className="px-3 py-2"><StatusPill status={r.status} /></td>
+                    <td className="px-3 py-2"><div className="flex flex-col items-start gap-1"><StatusPill status={r.status} /><WhereTag req={r} /></div></td>
                     <td className="px-3 py-2 text-right">{r.deposit ? money(r.deposit.amount) : "—"}</td>
                     <td className="px-3 py-2 whitespace-nowrap">{dateShort(r.dueDate)}</td>
                   </tr>
