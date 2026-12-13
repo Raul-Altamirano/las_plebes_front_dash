@@ -113,7 +113,7 @@ export function RolesProvider({ children }: { children: ReactNode }) {
   }, [isAuthenticated]);
 
   // Carga por sección: la pantalla que necesita estos datos llama ensureLoaded()
-  const ensureLoaded = useLoadOnce(refresh);
+  const ensureLoaded = useLoadOnce(refresh, state.status === "error");
 
   const getRoleById = useCallback(
     (id: string) => state.roles.find((r) => r.id === id),

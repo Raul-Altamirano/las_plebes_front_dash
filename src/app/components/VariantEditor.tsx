@@ -120,7 +120,7 @@ export function VariantEditor({
   onVariantUploadRef,
   onImageCountChange,
 }: VariantEditorProps) {
-  const { colors } = useColors();
+  const { colors, status: colorsStatus, refresh: refreshColors } = useColors();
 
   const [gender,        setGender]        = useState<Gender>("mujer");
   const [genderNotice,  setGenderNotice]  = useState<string | null>(null);
@@ -184,6 +184,10 @@ export function VariantEditor({
   // Sincronizar cards → variants al padre
   useEffect(() => {
     if (!hasVariants) return;
+    // Editando: mientras no se armen las tarjetas con las variantes guardadas
+    // (hace falta el catálogo de colores), no se manda nada al formulario.
+    // Antes mandaba "0 variantes" y el formulario borraba variantes y fotos en pantalla.
+    if (!initialized && variants.length > 0) return;
     const allVariants = colorCards.flatMap((card) => cardToVariants(card, productSku));
     console.log(
       `[VariantEditor] cards=${colorCards.length} variants=${allVariants.length}`,
@@ -192,7 +196,7 @@ export function VariantEditor({
     onChange(allVariants);
     if (onStockChange) onStockChange(allVariants.reduce((s, v) => s + (v.stock || 0), 0));
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [colorCards, hasVariants, productSku]);
+  }, [colorCards, hasVariants, productSku, initialized]);
 
   const totalStock = colorCards.flatMap((c) =>
     c.selectedSizes.map((s) => c.stockMode === "uniform" ? c.uniformStock : (c.stockPerSize[s] ?? 0))
@@ -362,6 +366,18 @@ const handleColorUploadRef = (repId: string, ref: () => Promise<ProductImage[] |
             <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded px-2 py-1">{genderNotice}</p>
           )}
 
+          {/* Catálogo de colores: se pide al entrar; si falla, se puede reintentar aquí */}
+          {colors.length === 0 && colorsStatus !== "success" && (
+            colorsStatus === "error" ? (
+              <div className="flex items-center gap-3 text-sm text-red-700 bg-red-50 border border-red-200 rounded px-3 py-2">
+                No se pudieron cargar los colores.
+                <button type="button" onClick={() => void refreshColors()} className="underline font-medium">Reintentar</button>
+              </div>
+            ) : (
+              <p className="text-sm text-gray-500">Cargando colores…</p>
+            )
+          )}
+
           {/* Selector de colores */}
           <div>
             <p className="text-sm font-medium text-gray-700 mb-2">Selecciona colores:</p>
@@ -390,7 +406,9 @@ const handleColorUploadRef = (repId: string, ref: () => Promise<ProductImage[] |
           {/* Cards */}
           {colorCards.length === 0 ? (
             <div className="text-center py-8 text-gray-400 border-2 border-dashed border-gray-200 rounded-lg text-sm">
-              Selecciona un color arriba para comenzar
+              {!initialized && variants.length > 0
+                ? "Cargando las variantes guardadas…"
+                : "Selecciona un color arriba para comenzar"}
             </div>
           ) : (
             <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">

@@ -122,7 +122,7 @@ const res = await categoriesApi.listCategories(true);
   }, []);
 
 // Carga por sección: la pantalla que necesita estos datos llama ensureLoaded()
-  const ensureLoaded = useLoadOnce(refresh);
+  const ensureLoaded = useLoadOnce(refresh, state.status === "error");
 
 const createCategory = useCallback(
   async (payload: CategoryFormData) => {

@@ -128,7 +128,7 @@ const res = await productsApi.listProducts({ limit: 500 });
   }, []);
 
 // Carga por sección: la pantalla que necesita estos datos llama ensureLoaded()
-  const ensureLoaded = useLoadOnce(refresh);
+  const ensureLoaded = useLoadOnce(refresh, state.status === "error");
 
 const createProduct = useCallback(
   async (payload: CreateProductPayload) => {
