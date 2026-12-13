@@ -16,6 +16,15 @@ const SIZES_HOMBRE = ["25","25.5","26","26.5","27","27.5","28","28.5","29","29.5
 
 type Gender = "mujer" | "hombre";
 function getSizes(gender: Gender) { return gender === "mujer" ? SIZES_MUJER : SIZES_HOMBRE; }
+const sortSizes = (list: string[]) => [...list].sort((a, b) => parseFloat(a) - parseFloat(b));
+/** Adivina el género por las tallas guardadas: < 25 solo existe en mujer, > 28.5 solo en hombre. */
+function inferGender(allSizes: string[]): Gender | null {
+  const nums = allSizes.map(parseFloat).filter((n) => !isNaN(n));
+  const mujer  = nums.filter((n) => n < 25).length;
+  const hombre = nums.filter((n) => n > 28.5).length;
+  if (mujer === 0 && hombre === 0) return null;
+  return hombre > mujer ? "hombre" : "mujer";
+}
 
 // ─── Tipos internos ───────────────────────────────────────────────────────────
 
@@ -30,6 +39,9 @@ interface ColorCard {
   uniformStock:  number;
   stockPerSize:  Record<string, number>;
   price?:        number;
+  /** Precio y costo propios de cada talla (solo si eran distintos a los del producto) */
+  pricePerSize?: Record<string, number>;
+  costPerSize?:  Record<string, number>;
   images:        ProductImage[];
   showStock:     boolean;
 }
@@ -42,6 +54,7 @@ interface VariantEditorProps {
   onChange:          (variants: ProductVariant[]) => void;
   productSku?:       string;
   productPrice?:     number;
+  productCost?:      number;
   productId?:        string;
   categoryId?:       string | null;
   productImages?:    ProductImage[];
@@ -75,7 +88,8 @@ function cardToVariants(card: ColorCard, productSku: string): ProductVariant[] {
     color:     card.colorName,
     colorHex:  card.colorHex,
     stock:     card.stockMode === "uniform" ? card.uniformStock : (card.stockPerSize[size] ?? 0),
-    price:     card.price,
+    price:     card.pricePerSize?.[size] ?? card.price,
+    cost:      card.costPerSize?.[size],
     images:    card.images,
     updatedAt: new Date().toISOString(),
   }));
@@ -93,6 +107,7 @@ export function VariantEditor({
   onChange,
   productSku        = "",
   productPrice      = 0,
+  productCost,
   productId,
   categoryId,
   productImages     = [],
@@ -108,6 +123,7 @@ export function VariantEditor({
   const { colors } = useColors();
 
   const [gender,        setGender]        = useState<Gender>("mujer");
+  const [genderNotice,  setGenderNotice]  = useState<string | null>(null);
   const [colorCards,    setColorCards]    = useState<ColorCard[]>([]);
   const [initialized,   setInitialized]   = useState(false);
 
@@ -141,6 +157,13 @@ export function VariantEditor({
       if (v.size && !card.selectedSizes.includes(v.size)) {
         card.selectedSizes.push(v.size);
         card.stockPerSize[v.size] = v.stock ?? 0;
+        // Conservar precio/costo propios de la talla (si eran distintos a los del producto)
+        if (v.price != null && v.price > 0 && v.price !== productPrice) {
+          card.pricePerSize = { ...(card.pricePerSize ?? {}), [v.size]: v.price };
+        }
+        if (v.cost != null && v.cost > 0 && productCost != null && v.cost !== productCost) {
+          card.costPerSize = { ...(card.costPerSize ?? {}), [v.size]: v.cost };
+        }
       }
     }
 
@@ -150,6 +173,9 @@ export function VariantEditor({
     });
 
     const cards = Array.from(colorMap.values());
+    // Abrir en el género de las tallas guardadas (antes siempre abría en "mujer")
+    const inferred = inferGender(cards.flatMap((c) => c.selectedSizes));
+    if (inferred) setGender(inferred);
     console.log(`[VariantEditor] init edit mode — ${cards.length} color(es) desde variants existentes`);
     setColorCards(cards);
     setInitialized(true);
@@ -211,6 +237,42 @@ export function VariantEditor({
 
   const selectAllSizes = (tempId: string) => {
     setColorCards((prev) => prev.map((c) => c.tempId === tempId ? { ...c, selectedSizes: [...sizes] } : c));
+  };
+
+  const clearSizes = (tempId: string) => {
+    setColorCards((prev) => prev.map((c) => c.tempId === tempId ? { ...c, selectedSizes: [] } : c));
+  };
+
+  const copySizesFrom = (tempId: string, fromTempId: string) => {
+    setColorCards((prev) => {
+      const from = prev.find((c) => c.tempId === fromTempId);
+      if (!from) return prev;
+      return prev.map((c) => c.tempId === tempId ? { ...c, selectedSizes: [...from.selectedSizes] } : c);
+    });
+  };
+
+  // Cambiar Mujer/Hombre: cada color se queda solo con tallas de la nueva lista.
+  // Si tenía todas las de la lista anterior, pasa a tener todas las de la nueva.
+  const changeGender = (next: Gender) => {
+    if (next === gender) return;
+    const oldList = getSizes(gender);
+    const newList = getSizes(next);
+    const removedMsgs: string[] = [];
+    setColorCards((prev) => prev.map((card) => {
+      const hadAll = oldList.every((s) => card.selectedSizes.includes(s));
+      const nextSizes = hadAll ? [...newList] : card.selectedSizes.filter((s) => newList.includes(s));
+      const removed = card.selectedSizes.filter((s) => !nextSizes.includes(s));
+      if (!hadAll && removed.length > 0) removedMsgs.push(`${card.colorName}: ${removed.join(", ")}`);
+      return { ...card, selectedSizes: sortSizes(nextSizes) };
+    }));
+    setGender(next);
+    setGenderNotice(
+      colorCards.length === 0
+        ? null
+        : removedMsgs.length > 0
+          ? `Se quitaron tallas que no existen en ${next} — ${removedMsgs.join(" · ")}`
+          : `Tallas cambiadas a ${next}.`,
+    );
   };
 
   const setUniformStock = (tempId: string, value: number) => {
@@ -287,7 +349,7 @@ const handleColorUploadRef = (repId: string, ref: () => Promise<ProductImage[] |
           <div className="flex items-center gap-2">
             <span className="text-sm text-gray-600 font-medium">Tallas para:</span>
             {(["mujer", "hombre"] as Gender[]).map((g) => (
-              <button key={g} type="button" onClick={() => setGender(g)}
+              <button key={g} type="button" onClick={() => changeGender(g)}
                 className={`px-3 py-1 rounded-full text-xs font-medium border transition-all ${
                   gender === g ? "bg-gray-900 text-white border-gray-900" : "bg-white text-gray-600 border-gray-300 hover:border-gray-400"
                 }`}>
@@ -296,6 +358,9 @@ const handleColorUploadRef = (repId: string, ref: () => Promise<ProductImage[] |
             ))}
             <span className="text-xs text-gray-400 ml-1">({sizes.length} tallas)</span>
           </div>
+          {genderNotice && (
+            <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded px-2 py-1">{genderNotice}</p>
+          )}
 
           {/* Selector de colores */}
           <div>
@@ -329,7 +394,7 @@ const handleColorUploadRef = (repId: string, ref: () => Promise<ProductImage[] |
             </div>
           ) : (
             <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
-              {colorCards.map((card) => {
+              {colorCards.map((card, cardIndex) => {
                 const colorVariantSku = `${colorToSlug(card.colorName)}-${card.colorNumber}`;
                 const representative: ProductVariant = {
                   id:        card.tempId,
@@ -378,17 +443,34 @@ const handleColorUploadRef = (repId: string, ref: () => Promise<ProductImage[] |
                         <span className="text-sm font-medium text-gray-700">
                           Tallas <span className="text-gray-400 font-normal">({card.selectedSizes.length} seleccionadas)</span>
                         </span>
-                        <button type="button" onClick={() => selectAllSizes(card.tempId)} className="text-xs text-blue-600 hover:text-blue-700">
-                          Seleccionar todas
-                        </button>
+                        <div className="flex items-center gap-3">
+                          {cardIndex > 0 && (
+                            <button type="button" disabled={disabled}
+                              onClick={() => copySizesFrom(card.tempId, colorCards[cardIndex - 1].tempId)}
+                              className="text-xs text-blue-600 hover:text-blue-700">
+                              Igual que {colorCards[cardIndex - 1].colorName}
+                            </button>
+                          )}
+                          <button type="button" disabled={disabled} onClick={() => selectAllSizes(card.tempId)} className="text-xs text-blue-600 hover:text-blue-700">
+                            Todas
+                          </button>
+                          <button type="button" disabled={disabled} onClick={() => clearSizes(card.tempId)} className="text-xs text-gray-500 hover:text-gray-700">
+                            Ninguna
+                          </button>
+                        </div>
                       </div>
                       <div className="flex flex-wrap gap-1.5">
-                        {sizes.map((size) => {
+                        {sortSizes(Array.from(new Set([...sizes, ...card.selectedSizes]))).map((size) => {
                           const selected = card.selectedSizes.includes(size);
+                          // Talla guardada que no está en la lista de este género: se muestra para poder quitarla
+                          const outside = !sizes.includes(size);
                           return (
                             <button key={size} type="button" disabled={disabled} onClick={() => toggleSize(card.tempId, size)}
+                              title={outside ? `No está en la lista de ${gender}; dale clic para quitarla` : undefined}
                               className={`w-12 h-8 text-xs rounded border font-medium transition-all ${
-                                selected ? "bg-gray-900 text-white border-gray-900" : "bg-white text-gray-400 border-gray-200 hover:border-gray-400"
+                                outside
+                                  ? "bg-amber-500 text-white border-amber-500"
+                                  : selected ? "bg-gray-900 text-white border-gray-900" : "bg-white text-gray-400 border-gray-200 hover:border-gray-400"
                               }`}>
                               {size}
                             </button>
@@ -397,6 +479,11 @@ const handleColorUploadRef = (repId: string, ref: () => Promise<ProductImage[] |
                       </div>
                       {card.selectedSizes.length === 0 && (
                         <p className="text-xs text-amber-600 mt-1">⚠️ Selecciona al menos una talla</p>
+                      )}
+                      {card.selectedSizes.some((s) => !sizes.includes(s)) && (
+                        <p className="text-xs text-amber-700 mt-1">
+                          En naranja: tallas guardadas que no son de {gender}. Dale clic para quitarlas.
+                        </p>
                       )}
                     </div>
 
