@@ -49,7 +49,7 @@ const PERMISSION_GROUPS: Record<string, { label: string; permissions: Permission
     permissions: ['catalog:manage'],
   },
   planning: {
-    label: 'Planeación (encargos)',
+    label: 'Planeación (encargos y resurtido)',
     permissions: ['planning:read', 'planning:manage'],
   },
   promotions: {
