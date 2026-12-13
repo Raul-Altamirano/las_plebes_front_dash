@@ -1,4 +1,4 @@
-// Planeación: encargos de clientas (y después resurtido por proveedor).
+// Planeación: encargos de clientas (pestaña principal). El resurtido está en RestockPage.
 import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { Plus, Search } from "lucide-react";
@@ -8,6 +8,7 @@ import { useEnsureLoaded } from "../hooks/useEnsureLoaded";
 import { RefreshButton } from "../components/RefreshButton";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
+import { PlanningTabs } from "../components/planning/PlanningTabs";
 import {
   REQUEST_STATUS_LABEL, REQUEST_STATUS_STYLE, type PlanningRequest, type RequestLine, type RequestStatus,
 } from "../types/planning";
@@ -76,11 +77,7 @@ export default function PlanningPage() {
         </div>
       </div>
 
-      {/* Pestañas */}
-      <div className="flex gap-4 border-b border-gray-200 text-sm">
-        <span className="pb-2 border-b-2 border-gray-900 font-medium text-gray-900">Encargos</span>
-        <span className="pb-2 text-gray-400" title="Fase 3: órdenes al proveedor">Resurtido · próximamente</span>
-      </div>
+      <PlanningTabs />
 
       {status === "error" && (
         <div className="flex items-center gap-3 text-sm text-red-700 bg-red-50 border border-red-200 rounded px-3 py-2">

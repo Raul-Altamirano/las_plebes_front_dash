@@ -13,15 +13,25 @@ import {
   DEPOSIT_METHOD_LABEL, EDITABLE_LINE_STATUSES, type DepositMethod, type PlanningRequest, type RequestLine,
 } from "../types/planning";
 import type { Product } from "../types/product";
+import { Thumb } from "../components/planning/Thumb";
+import { ColorSelect, SizeSelect, selectCls } from "../components/planning/CatalogPickers";
 
-const selectCls = "w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none bg-white disabled:bg-gray-50";
 const newLine = (kind: RequestLine["kind"] = "catalog"): RequestLine => ({ kind, quantity: 1, productId: null, size: null, color: null, description: null });
+
+/** Foto para reconocer el modelo: la del color elegido, si no la primera de cualquier color, si no la principal */
+export function productThumb(p?: Product | null, colorId?: string | null): string | null {
+  if (!p) return null;
+  const pick = (imgs?: { url: string; isPrimary?: boolean }[]) => (imgs?.length ? (imgs.find((i) => i.isPrimary) ?? imgs[0]).url : null);
+  const groups = p.colorGroups ?? [];
+  return pick(groups.find((g) => g.colorId === colorId)?.images) ?? groups.map((g) => pick(g.images)).find(Boolean) ?? pick(p.images) ?? null;
+}
 
 function LineEditor({ line, products, disabled, onChange, onRemove, index }: {
   line: RequestLine; products: Product[]; disabled: boolean; index: number;
   onChange: (l: RequestLine) => void; onRemove: () => void;
 }) {
   const [query, setQuery] = useState("");
+  const [picking, setPicking] = useState(!line.productId);
   const product = products.find((p) => p.id === line.productId);
   const variants = product?.variants ?? [];
   const sizes = Array.from(new Set(variants.map((v) => v.size).filter(Boolean))) as string[];
@@ -30,7 +40,7 @@ function LineEditor({ line, products, disabled, onChange, onRemove, index }: {
   const matches = useMemo(() => {
     const q = query.trim().toLowerCase();
     const list = q ? products.filter((p) => `${p.name} ${p.sku}`.toLowerCase().includes(q)) : products;
-    return list.slice(0, 50);
+    return list.slice(0, 8);
   }, [products, query]);
 
   // Variante que coincide con talla y color → su SKU e id
@@ -41,51 +51,77 @@ function LineEditor({ line, products, disabled, onChange, onRemove, index }: {
     onChange({ ...next, sku: v?.sku ?? (next.productId ? products.find((p) => p.id === next.productId)?.sku ?? null : null), variantId: v?.id ?? null, colorId: v?.colorId ?? null });
   };
 
+  const choose = (p: Product) => { setPart({ productId: p.id, productName: p.name, size: null, color: null }); setPicking(false); setQuery(""); };
+
   return (
     <div className="border border-gray-200 rounded-lg p-3 space-y-2">
       <div className="flex items-center gap-3 text-sm">
         <span className="font-medium text-gray-700">Línea {index + 1}</span>
-        <label className="flex items-center gap-1"><input type="radio" checked={line.kind === "catalog"} disabled={disabled} onChange={() => onChange({ ...newLine("catalog"), quantity: line.quantity })} />Del catálogo</label>
+        <label className="flex items-center gap-1"><input type="radio" checked={line.kind === "catalog"} disabled={disabled} onChange={() => { onChange({ ...newLine("catalog"), quantity: line.quantity }); setPicking(true); }} />Del catálogo</label>
         <label className="flex items-center gap-1"><input type="radio" checked={line.kind === "manual"} disabled={disabled} onChange={() => onChange({ ...newLine("manual"), quantity: line.quantity })} />Modelo nuevo</label>
         <button type="button" onClick={onRemove} disabled={disabled} className="ml-auto text-gray-400 hover:text-red-600" title="Quitar línea"><X className="w-4 h-4" /></button>
       </div>
 
       {line.kind === "catalog" ? (
-        <div className="grid grid-cols-1 md:grid-cols-[2fr_1fr_1fr_80px] gap-2">
-          <div className="space-y-1">
-            <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Buscar producto por nombre o SKU" disabled={disabled} />
-            <select className={selectCls} value={line.productId ?? ""} disabled={disabled}
-              onChange={(e) => { const p = products.find((x) => x.id === e.target.value); setPart({ productId: e.target.value || null, productName: p?.name ?? null, size: null, color: null }); }}>
-              <option value="">— Elige el producto —</option>
-              {line.productId && !matches.some((p) => p.id === line.productId) && <option value={line.productId}>{line.productName ?? line.sku ?? line.productId}</option>}
-              {matches.map((p) => <option key={p.id} value={p.id}>{p.name} · {p.sku}</option>)}
-            </select>
-          </div>
-          {sizes.length > 0 ? (
-            <select className={selectCls} value={line.size ?? ""} disabled={disabled || !product} onChange={(e) => setPart({ size: e.target.value || null, color: null })}>
-              <option value="">Talla</option>
-              {sizes.map((s) => <option key={s} value={s}>{s}</option>)}
-            </select>
+        <div className="space-y-2">
+          {/* Producto: se escoge viendo la foto (hay nombres parecidos) */}
+          {line.productId && !picking ? (
+            <div className="flex items-center gap-3">
+              <Thumb url={productThumb(product, line.colorId)} alt={line.productName ?? ""} size={48} />
+              <div className="min-w-0">
+                <p className="text-sm font-medium text-gray-900">{line.productName ?? product?.name ?? "Producto"}</p>
+                <p className="text-xs text-gray-500 font-mono">{(line.size || line.color ? line.sku : null) ?? product?.sku}</p>
+              </div>
+              {!disabled && <button type="button" onClick={() => setPicking(true)} className="ml-auto text-xs text-blue-600 underline">Cambiar</button>}
+            </div>
           ) : (
-            <Input value={line.size ?? ""} onChange={(e) => setPart({ size: e.target.value || null })} placeholder="Talla" disabled={disabled || !line.productId} />
+            <div className="space-y-1">
+              <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Buscar producto por nombre o SKU" disabled={disabled} autoFocus={index > 0} />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1 max-h-64 overflow-auto">
+                {matches.map((p) => (
+                  <button key={p.id} type="button" disabled={disabled} onClick={() => choose(p)}
+                    className={`flex items-center gap-2 text-left p-1.5 rounded-md border hover:border-blue-400 hover:bg-blue-50 ${p.id === line.productId ? "border-blue-500 bg-blue-50" : "border-gray-200"}`}>
+                    <Thumb url={productThumb(p)} alt={p.name} size={40} />
+                    <span className="min-w-0">
+                      <span className="block text-sm text-gray-900 truncate">{p.name}</span>
+                      <span className="block text-xs text-gray-500 font-mono">{p.sku}</span>
+                    </span>
+                  </button>
+                ))}
+                {matches.length === 0 && <p className="text-sm text-gray-400 px-1 py-2">Sin resultados.</p>}
+              </div>
+              {line.productId && <button type="button" onClick={() => setPicking(false)} className="text-xs text-gray-500 underline">Dejar {line.productName}</button>}
+            </div>
           )}
-          {colorsForSize.length > 0 ? (
-            <select className={selectCls} value={line.color ?? ""} disabled={disabled || !product} onChange={(e) => setPart({ color: e.target.value || null })}>
-              <option value="">Color</option>
-              {colorsForSize.map((c) => <option key={c} value={c}>{c}</option>)}
-            </select>
-          ) : (
-            <Input value={line.color ?? ""} onChange={(e) => setPart({ color: e.target.value || null })} placeholder="Color" disabled={disabled || !line.productId} />
+          {line.productId && (
+            <div className="grid grid-cols-3 gap-2">
+              {sizes.length > 0 ? (
+                <select className={selectCls} value={line.size ?? ""} disabled={disabled || !product} onChange={(e) => setPart({ size: e.target.value || null, color: null })} aria-label="Talla">
+                  <option value="">Talla</option>
+                  {sizes.map((s) => <option key={s} value={s}>{s}</option>)}
+                </select>
+              ) : (
+                <SizeSelect value={line.size} onChange={(v) => setPart({ size: v })} disabled={disabled} />
+              )}
+              {colorsForSize.length > 0 ? (
+                <select className={selectCls} value={line.color ?? ""} disabled={disabled || !product} onChange={(e) => setPart({ color: e.target.value || null })} aria-label="Color">
+                  <option value="">Color</option>
+                  {colorsForSize.map((c) => <option key={c} value={c}>{c}</option>)}
+                </select>
+              ) : (
+                <ColorSelect value={line.colorId} disabled={disabled} onChange={(c) => onChange({ ...line, colorId: c?.id ?? null, color: c?.name ?? null })} />
+              )}
+              <Input type="number" min={1} max={99} value={line.quantity} disabled={disabled} aria-label="Cantidad"
+                onChange={(e) => onChange({ ...line, quantity: Math.max(1, Math.min(99, Number(e.target.value) || 1)) })} />
+            </div>
           )}
-          <Input type="number" min={1} max={99} value={line.quantity} disabled={disabled}
-            onChange={(e) => onChange({ ...line, quantity: Math.max(1, Math.min(99, Number(e.target.value) || 1)) })} />
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-[2fr_1fr_1fr_80px] gap-2">
           <Input value={line.description ?? ""} onChange={(e) => onChange({ ...line, description: e.target.value })} placeholder="Describe el modelo (ej. vaquera roja con flecos)" disabled={disabled} />
-          <Input value={line.size ?? ""} onChange={(e) => onChange({ ...line, size: e.target.value || null })} placeholder="Talla" disabled={disabled} />
-          <Input value={line.color ?? ""} onChange={(e) => onChange({ ...line, color: e.target.value || null })} placeholder="Color" disabled={disabled} />
-          <Input type="number" min={1} max={99} value={line.quantity} disabled={disabled}
+          <SizeSelect value={line.size} onChange={(v) => onChange({ ...line, size: v })} disabled={disabled} />
+          <ColorSelect value={line.colorId} disabled={disabled} onChange={(c) => onChange({ ...line, colorId: c?.id ?? null, color: c?.name ?? null })} />
+          <Input type="number" min={1} max={99} value={line.quantity} disabled={disabled} aria-label="Cantidad"
             onChange={(e) => onChange({ ...line, quantity: Math.max(1, Math.min(99, Number(e.target.value) || 1)) })} />
         </div>
       )}
