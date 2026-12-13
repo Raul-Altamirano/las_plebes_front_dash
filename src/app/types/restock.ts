@@ -24,7 +24,10 @@ export interface RestockRow {
   sold: number;
   pendingRequests: number;
   requestFolios: string[];
-  /** Piezas en órdenes abiertas que aún no llegan */
+  /** Piezas en la Caja (pedidos en armado / borradores) */
+  inCart: number;
+  inCartFolios: string[];
+  /** Piezas ya pedidas al proveedor (pedido enviado) que aún no llegan */
   onOrder: number;
   onOrderFolios: string[];
 }

@@ -35,7 +35,7 @@ export function POStatusPill({ status }: { status: POStatus }) {
 const errMsg = api.errorMessage;
 const pares = (n: number) => `${n} ${n === 1 ? "par" : "pares"}`;
 /** Cantidad con la que arranca una fila: lo que piden los encargos menos lo que ya está pedido */
-const defaultQty = (r: RestockRow) => Math.max(0, r.pendingRequests - r.onOrder);
+const defaultQty = (r: RestockRow) => Math.max(0, r.pendingRequests - (r.inCart ?? 0));
 
 // ── Armar pedido ──────────────────────────────────────────────────────────────
 function BuildOrder({ canManage, onAdded, reloadKey }: { canManage: boolean; onAdded: () => void; reloadKey: number }) {
@@ -116,7 +116,7 @@ function BuildOrder({ canManage, onAdded, reloadKey }: { canManage: boolean; onA
       // Ya están en la Caja: se ponen en 0 y se marcan como "ya pedido"
       setQty((p) => { const next = { ...p }; chosen.forEach(({ row }) => { next[row.key] = 0; }); return next; });
       const added = new Map(chosen.map(({ row, n }) => [row.key, n]));
-      const patch = (r: RestockRow) => (added.has(r.key) ? { ...r, onOrder: r.onOrder + added.get(r.key)!, onOrderFolios: [...new Set([...r.onOrderFolios, order.folio])] } : r);
+      const patch = (r: RestockRow) => (added.has(r.key) ? { ...r, inCart: (r.inCart ?? 0) + added.get(r.key)!, inCartFolios: [...new Set([...(r.inCartFolios ?? []), order.folio])] } : r);
       setRows((rs) => rs.map(patch));
       showToast("success", `${pares(total)} en la Caja · ${order.folio}${created ? " (pedido nuevo)" : ""} de ${order.supplier.name}`);
       setOpenProduct(null);

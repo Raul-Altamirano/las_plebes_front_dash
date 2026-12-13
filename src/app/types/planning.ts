@@ -18,8 +18,9 @@ export const REQUEST_STATUS_STYLE: Record<RequestStatus, string> = {
 };
 
 // Igual que en la lambda (REQUEST_TRANSITIONS)
+// Igual que la lambda. PENDING → IN_RESTOCK ya no es a mano: pasa solo al terminar el pedido en la Caja.
 export const REQUEST_TRANSITIONS: Record<RequestStatus, RequestStatus[]> = {
-  PENDING: ["IN_RESTOCK", "ARRIVED", "CANCELLED"],
+  PENDING: ["ARRIVED", "CANCELLED"],
   IN_RESTOCK: ["PENDING", "ARRIVED", "CANCELLED"],
   ARRIVED: ["PURCHASED", "IN_RESTOCK", "CANCELLED"],
   PURCHASED: [],
@@ -78,6 +79,10 @@ export interface PlanningRequest {
   status: RequestStatus;
   statusHistory: StatusChange[];
   orderNumber?: string | null;
+  /** Pedido al proveedor en el que va (lo pone "Terminar pedido") */
+  purchaseOrderFolio?: string | null;
+  /** Pedidos en armado (la Caja) donde ya está este encargo Pendiente */
+  inCart?: { folio: string; purchaseOrderId: string; supplierName: string | null; quantity: number }[];
   createdAt: string;
   updatedAt: string;
 }

@@ -88,8 +88,8 @@ function PendingList({ items, supplierId, canManage, locked, onAdd, chooseSuppli
 }
 
 // ── Bloque de un proveedor ────────────────────────────────────────────────────
-function SupplierBlock({ block, canManage, onReload, onFinish, onAdd }: {
-  block: CartBlock; canManage: boolean; onReload: () => Promise<void>;
+function SupplierBlock({ block, canManage, onReload, onFinish, onAdd, onChanged }: {
+  block: CartBlock; canManage: boolean; onReload: () => Promise<void>; onChanged?: () => void;
   onFinish: (po: PurchaseOrder) => void; onAdd: (supplierId: string, items: CartPending[]) => Promise<void>;
 }) {
   const { showToast } = useToast();
@@ -119,6 +119,7 @@ function SupplierBlock({ block, canManage, onReload, onFinish, onAdd }: {
         await api.updatePurchaseOrder(po.id, { lines: lines.map(toLineInput), updatedAt: po.updatedAt });
         showToast("success", `${po.folio} guardado`);
       }
+      onChanged?.(); // Armar pedido se pone al día
     } catch (e) {
       showToast("error", errMsg(e, "No se guardó"));
     } finally {
@@ -298,7 +299,7 @@ export function RestockCart({ canManage, version, onChanged }: { canManage: bool
             )}
 
             {cart?.blocks.map((b) => (
-              <SupplierBlock key={b.supplier?.id ?? "x"} block={b} canManage={canManage} onReload={load} onFinish={setFinishing} onAdd={addPending} />
+              <SupplierBlock key={b.supplier?.id ?? "x"} block={b} canManage={canManage} onReload={load} onFinish={setFinishing} onAdd={addPending} onChanged={onChanged} />
             ))}
 
             {cart && cart.noSupplier.length > 0 && (

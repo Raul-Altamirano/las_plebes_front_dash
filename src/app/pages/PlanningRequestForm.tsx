@@ -46,8 +46,12 @@ function LineEditor({ line, products, disabled, onChange, onRemove, index }: {
   // Variante que coincide con talla y color → su SKU e id
   const setPart = (patch: Partial<RequestLine>) => {
     const next = { ...line, ...patch };
-    const v = (products.find((p) => p.id === next.productId)?.variants ?? [])
-      .find((x) => (!next.size || x.size === next.size) && (!next.color || x.color === next.color));
+    const vs = products.find((p) => p.id === next.productId)?.variants ?? [];
+    const needsSize = vs.some((x) => x.size);
+    const needsColor = new Set(vs.map((x) => x.colorId ?? x.color).filter(Boolean)).size > 1;
+    // Solo se amarra la variante cuando ya están la talla y (si hay varios) el color
+    const ready = (!needsSize || !!next.size) && (!needsColor || !!next.color);
+    const v = ready ? vs.find((x) => (!next.size || x.size === next.size) && (!next.color || x.color === next.color)) : undefined;
     onChange({ ...next, sku: v?.sku ?? (next.productId ? products.find((p) => p.id === next.productId)?.sku ?? null : null), variantId: v?.id ?? null, colorId: v?.colorId ?? null });
   };
 
@@ -175,6 +179,13 @@ export default function PlanningRequestForm() {
     if (lines.length === 0) return "Agrega al menos una línea";
     for (const [i, l] of lines.entries()) {
       if (l.kind === "catalog" && !l.productId) return `Línea ${i + 1}: elige el producto`;
+      if (l.kind === "catalog") {
+        const vs = activeProducts.find((p) => p.id === l.productId)?.variants ?? [];
+        const hasSizes = vs.some((x) => x.size);
+        const manyColors = new Set(vs.map((x) => x.colorId ?? x.color).filter(Boolean)).size > 1;
+        if (hasSizes && !l.size) return `Línea ${i + 1}: elige la talla`;
+        if (manyColors && !l.color) return `Línea ${i + 1}: elige el color (este modelo viene en varios)`;
+      }
       if (l.kind === "manual" && !l.description?.trim()) return `Línea ${i + 1}: describe el modelo`;
     }
     if (hasDeposit && !(Number(depositAmount) > 0)) return "El anticipo debe ser mayor a 0";
