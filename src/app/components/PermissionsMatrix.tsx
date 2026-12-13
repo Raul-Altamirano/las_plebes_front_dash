@@ -44,6 +44,10 @@ const PERMISSION_GROUPS: Record<string, { label: string; permissions: Permission
     label: 'Colores',
     permissions: ['category:manage'],
   },
+  catalogs: {
+    label: 'Catálogos (tallas, proveedores, características)',
+    permissions: ['catalog:manage'],
+  },
   promotions: {
     label: 'Promociones',
     permissions: [
@@ -147,6 +151,7 @@ const PERMISSION_LABELS: Record<Permission, string> = {
   'category:update': 'Editar categorías',
   'category:archive': 'Archivar categorías',
   'category:manage': 'Crear, editar y borrar colores',
+  'catalog:manage': 'Crear y editar catálogos',
   'promo:read': 'Ver promociones',
   'promo:create': 'Crear promociones',
   'promo:update': 'Editar promociones',

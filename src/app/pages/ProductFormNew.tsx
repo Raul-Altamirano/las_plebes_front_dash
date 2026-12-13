@@ -25,6 +25,8 @@ import {
   buildSkuPlaceholder,
 } from "../config/skuConfig";
 import { VariantEditor } from "../components/VariantEditor";
+import { ProductCatalogFields } from "../components/ProductCatalogFields";
+import { useCatalogs } from "../store/CatalogsContext";
 import {
   validateProductDraft,
   validateProductActive,
@@ -86,7 +88,8 @@ export function ProductForm() {
   const { colors } = useColors();
   const { ensureLoaded: ensureCategories, status: categoriesStatus, refresh: refreshCategories } = useCategories();
   const { ensureLoaded: ensureColors } = useColors();
-  useEnsureLoaded(ensureCategories, ensureColors);
+  const { ensureLoaded: ensureCatalogs } = useCatalogs();
+  useEnsureLoaded(ensureCategories, ensureColors, ensureCatalogs);
 
   const { showToast } = useToast();
   const { currentUser, hasPermission } = useAuth();
@@ -560,6 +563,11 @@ export function ProductForm() {
         cost: formData.cost,
         colorHex: formData.colorHex || undefined,
         trackCost: formData.trackCost !== undefined ? formData.trackCost : true,
+        supplierId: formData.supplierId ?? null,
+        // Solo filas con valor elegido
+        attributes: (formData.attributes ?? [])
+          .filter((a) => a.catalogId && a.itemId)
+          .map(({ catalogId, itemId }) => ({ catalogId, itemId })),
       };
 
       if (isEdit) {
@@ -1077,6 +1085,18 @@ export function ProductForm() {
                 {(formData.description || "").length} caracteres
               </p>
             </div>
+          </div>
+
+          {/* Proveedor y características (catálogos) */}
+          <div className="bg-white rounded-lg border border-gray-200 p-6 space-y-4">
+            <h3 className="text-base font-semibold text-gray-900">Proveedor y características</h3>
+            <ProductCatalogFields
+              categoryId={formData.categoryId}
+              supplierId={formData.supplierId}
+              attributes={formData.attributes}
+              disabled={isLoading}
+              onChange={(patch) => setFormData((prev) => ({ ...prev, ...patch }))}
+            />
           </div>
 
           {/* Price and Inventory */}

@@ -62,6 +62,9 @@ import { PaymentsProvider } from "./app/store/PaymentsContext";
 import { Payments } from "./app/pages/Payments";
 
 import { ColorsProvider } from "./app/store/ColorsContext";
+import { CatalogsProvider } from "./app/store/CatalogsContext";
+import CatalogsPage from "./app/pages/CatalogsPage";
+import CatalogDetailPage from "./app/pages/CatalogDetailPage";
 import ColorsPage from "./app/pages/ColorsPage"; // ← AGREGADO
 
 function AppLayout() {
@@ -144,6 +147,24 @@ function AppLayout() {
                 element={
                   <RequirePermission permission="category:read">
                     <Categories />
+                  </RequirePermission>
+                }
+              />
+
+              {/* ── CATÁLOGOS (tallas, proveedores, características) ── */}
+              <Route
+                path="/catalogs"
+                element={
+                  <RequirePermission permission="category:read">
+                    <CatalogsPage />
+                  </RequirePermission>
+                }
+              />
+              <Route
+                path="/catalogs/:id"
+                element={
+                  <RequirePermission permission="category:read">
+                    <CatalogDetailPage />
                   </RequirePermission>
                 }
               />
@@ -355,6 +376,7 @@ function App() {
                           <ProductsProvider>
                             <CategoriesProvider>
                               <ColorsProvider>
+                              <CatalogsProvider>
                                 <PromotionsProvider>
                                   <CouponsProvider>
                                     <CustomersProvider>
@@ -376,6 +398,7 @@ function App() {
                                     </CustomersProvider>
                                   </CouponsProvider>
                                 </PromotionsProvider>
+                              </CatalogsProvider>
                               </ColorsProvider>
                             </CategoriesProvider>
                           </ProductsProvider>

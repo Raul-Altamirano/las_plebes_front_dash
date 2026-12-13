@@ -12,6 +12,7 @@ export type Permission =
   | 'category:update'
   | 'category:archive'
   | 'category:manage'  // Crear/editar/borrar colores
+  | 'catalog:manage'   // Catálogos: tallas, proveedores, características
   | 'promo:read'
   | 'promo:create'
   | 'promo:update'

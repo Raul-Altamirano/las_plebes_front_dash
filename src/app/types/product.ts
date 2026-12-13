@@ -1,3 +1,4 @@
+import type { ProductAttribute } from "./catalog";
 // src/app/types/product.ts
 
 export type ProductStatus = "DRAFT" | "ACTIVE" | "PAUSED" | "OUT_OF_STOCK";
@@ -53,6 +54,11 @@ export interface Product {
   trackCost?: boolean;
   isArchived?: boolean;
   colorHex?: string;
+  /** Proveedor (catálogo de proveedores) */
+  supplierId?: string | null;
+  supplierName?: string | null;
+  /** Características { nombre, valor } de catálogos personalizados */
+  attributes?: ProductAttribute[];
   createdAt: string;
   updatedAt: string;
 }
