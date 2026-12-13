@@ -17,11 +17,12 @@ import {
   type POLine, type POStatus, type PurchaseOrder,
 } from "../types/restock";
 import { dateShort, money } from "./PlanningPage";
-import { POStatusPill } from "./RestockPage";
+import { PaymentPill, POStatusPill } from "./RestockPage";
+import { PaymentsCard } from "../components/planning/PaymentsCard";
 
-const errMsg = (e: unknown, fallback: string) => (e instanceof Error && e.message ? e.message : fallback);
+const errMsg = api.errorMessage;
 const ACTION_LABEL: Partial<Record<POStatus, string>> = {
-  SENT: "Marcar como enviada",
+  SENT: "Terminar pedido",
   DRAFT: "Regresar a borrador",
   CANCELLED: "Cancelar orden",
 };
@@ -82,7 +83,7 @@ export default function PurchaseOrderDetail() {
     try {
       const body = { lines: lines.map(toLineInput), notes: notes.trim() || null, expectedDate: expectedDate || null };
       if (po) {
-        const o = await api.updatePurchaseOrder(po.id, { ...(status === "DRAFT" && supplierId !== po.supplier.id ? { supplierId } : {}), ...(linesEditable ? { lines: body.lines } : {}), notes: body.notes, expectedDate: body.expectedDate });
+        const o = await api.updatePurchaseOrder(po.id, { ...(status === "DRAFT" && supplierId !== po.supplier.id ? { supplierId } : {}), ...(linesEditable ? { lines: body.lines } : {}), notes: body.notes, expectedDate: body.expectedDate, updatedAt: po.updatedAt });
         fill(o);
         showToast("success", "Orden guardada");
       }
@@ -97,9 +98,9 @@ export default function PurchaseOrderDetail() {
     if (!po) return;
     setSaving(true); setFormError(null);
     try {
-      const o = await api.changePurchaseOrderStatus(po.id, { status: st, ...extra });
+      const { order: o, requestsMoved } = await api.changePurchaseOrderStatus(po.id, { status: st, ...extra });
       fill(o);
-      showToast("success", `${o.folio}: ${PO_STATUS_LABEL[o.status]}`);
+      showToast("success", `${o.folio}: ${PO_STATUS_LABEL[o.status]}${requestsMoved.length ? ` · ${requestsMoved.length} ${requestsMoved.length === 1 ? "encargo pasó" : "encargos pasaron"} a En resurtido` : ""}`);
       setTarget(null); setReason(""); setReceiving(false);
     } catch (e) {
       const m = errMsg(e, "No se pudo cambiar el estado");
@@ -135,6 +136,7 @@ export default function PurchaseOrderDetail() {
           <h1 className="text-2xl font-semibold text-gray-900 flex items-center gap-3">
             {po.folio}
             <POStatusPill status={status} />
+            {status !== "CANCELLED" && <PaymentPill status={po.paymentStatus} />}
           </h1>
           <p className="text-sm text-gray-500">Creada {dateShort(po.createdAt)}{po.statusHistory.length > 1 ? ` · último cambio ${dateShort(po.updatedAt)}` : ""}</p>
         </div>
@@ -307,6 +309,7 @@ export default function PurchaseOrderDetail() {
               {!po.supplier.phone && <p className="text-xs text-gray-500">Agrega el teléfono del proveedor en Catálogos para abrir WhatsApp directo.</p>}
               {dirty && <p className="text-xs text-amber-700">Tienes cambios sin guardar: el texto ya los incluye, pero guárdalos para que queden en la orden.</p>}
             </div>
+            <PaymentsCard po={po} canManage={canManage} onChange={setPo} />
             <div className="bg-white border border-gray-200 rounded-lg p-4">
               <p className="text-sm font-semibold text-gray-900 mb-2">Historial</p>
               <ul className="space-y-1.5 text-xs text-gray-600">
@@ -327,7 +330,7 @@ export default function PurchaseOrderDetail() {
           <DialogHeader>
             <DialogTitle>{target ? ACTION_LABEL[target] : ""}</DialogTitle>
             <DialogDescription>
-              {target === "SENT" && "Marca que ya le mandaste la orden al proveedor. Todavía puedes ajustar cantidades si te confirma otra cosa."}
+              {target === "SENT" && <>La orden pasa a <b>Enviada</b>{[...new Set(lines.flatMap((l) => l.requestFolios ?? []))].length > 0 && <> y los encargos que cubre pasan a <b>En resurtido</b></>}. Todavía puedes ajustar cantidades si el proveedor te confirma otra cosa.</>}
               {target === "DRAFT" && "La orden vuelve a borrador para seguir armándola."}
               {target === "CANCELLED" && "La orden ya no se podrá editar. Escribe el motivo."}
             </DialogDescription>

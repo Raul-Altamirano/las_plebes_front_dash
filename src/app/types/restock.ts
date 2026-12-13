@@ -86,6 +86,33 @@ export interface POStatusChange {
   reason?: string | null;
 }
 
+export type PaymentStatus = "UNPAID" | "PARTIAL" | "PAID";
+export const PAYMENT_STATUS_LABEL: Record<PaymentStatus, string> = { UNPAID: "Sin pagar", PARTIAL: "Anticipo", PAID: "Pagado" };
+export const PAYMENT_STATUS_STYLE: Record<PaymentStatus, string> = {
+  UNPAID: "bg-white text-gray-600 border-gray-300",
+  PARTIAL: "bg-violet-50 text-violet-800 border-violet-200",
+  PAID: "bg-emerald-50 text-emerald-800 border-emerald-200",
+};
+
+export type PaymentMethod = "CASH" | "TRANSFER" | "CARD" | "OTHER";
+export const PAYMENT_METHOD_LABEL: Record<PaymentMethod, string> = { CASH: "Efectivo", TRANSFER: "Transferencia", CARD: "Tarjeta", OTHER: "Otro" };
+
+export interface POPayment {
+  paymentId: string;
+  amount: number;
+  method: PaymentMethod;
+  paidAt: string;
+  note?: string | null;
+  receipt?: { name: string; contentType: string; size: number } | null;
+  createdBy?: { name?: string | null } | null;
+  createdAt: string;
+  voidedAt?: string | null;
+  voidReason?: string | null;
+}
+
+/** Comprobante listo para mandar (base64) */
+export interface ReceiptUpload { name: string; contentType: string; dataBase64: string }
+
 export interface PurchaseOrder {
   id: string;
   folio: string;
@@ -96,6 +123,10 @@ export interface PurchaseOrder {
   notes?: string | null;
   status: POStatus;
   statusHistory: POStatusChange[];
+  payments?: POPayment[];
+  paidTotal?: number;
+  /** Órdenes viejas no lo traen: se toma como Sin pagar */
+  paymentStatus?: PaymentStatus;
   createdAt: string;
   updatedAt: string;
 }
