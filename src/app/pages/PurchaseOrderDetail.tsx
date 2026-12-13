@@ -1,8 +1,8 @@
 // Orden de surtido a un proveedor: líneas con miniatura, cantidades, costo, estados, llegada
-// y texto para WhatsApp. También sirve para crear una orden solo de modelos nuevos (/new).
+// y texto para WhatsApp. Los modelos nuevos se dan de alta en Productos y se agregan desde "Armar pedido".
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
-import { Check, ChevronLeft, Copy, MessageCircle, Plus, Trash2, X } from "lucide-react";
+import { Check, ChevronLeft, Copy, MessageCircle, Trash2, X } from "lucide-react";
 import { useAuth } from "../store/AuthContext";
 import { useToast } from "../store/ToastContext";
 import { Button } from "../components/ui/button";
@@ -25,23 +25,21 @@ const ACTION_LABEL: Partial<Record<POStatus, string>> = {
   DRAFT: "Regresar a borrador",
   CANCELLED: "Cancelar orden",
 };
-const newManual = (): POLine => ({ kind: "manual", description: "", size: null, colorId: null, colorName: null, colorHex: null, quantity: 1, unitCost: null });
 const toInputDate = (d?: string | null) => (d ? new Date(d).toISOString().slice(0, 10) : "");
 
 export default function PurchaseOrderDetail() {
   const { id } = useParams<{ id: string }>();
-  const isNew = !id || id === "new";
   const navigate = useNavigate();
   const { hasPermission } = useAuth();
   const { showToast } = useToast();
   const canManage = hasPermission("planning:manage");
 
   const [po, setPo] = useState<PurchaseOrder | null>(null);
-  const [lines, setLines] = useState<POLine[]>(isNew ? [newManual()] : []);
+  const [lines, setLines] = useState<POLine[]>([]);
   const [supplierId, setSupplierId] = useState<string | null>(null);
   const [notes, setNotes] = useState("");
   const [expectedDate, setExpectedDate] = useState("");
-  const [dirty, setDirty] = useState(isNew);
+  const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -56,14 +54,14 @@ export default function PurchaseOrderDetail() {
   };
 
   useEffect(() => {
-    if (isNew || !id) return;
+    if (!id) return;
     api.getPurchaseOrder(id).then(fill).catch((e) => { showToast("error", errMsg(e, "Orden no encontrada")); navigate("/planning/restock?view=orders"); });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
 
   const status: POStatus = po?.status ?? "DRAFT";
-  const linesEditable = canManage && (isNew || PO_EDITABLE_LINES.includes(status));
-  const closed = !isNew && PO_TRANSITIONS[status].length === 0;
+  const linesEditable = canManage && PO_EDITABLE_LINES.includes(status);
+  const closed = PO_TRANSITIONS[status].length === 0;
 
   const totals = useMemo(() => {
     let pieces = 0, cost = 0, noCost = 0;
@@ -83,15 +81,7 @@ export default function PurchaseOrderDetail() {
     setSaving(true);
     try {
       const body = { lines: lines.map(toLineInput), notes: notes.trim() || null, expectedDate: expectedDate || null };
-      if (isNew) {
-        const { order } = await api.addLinesToDraft({ supplierId, lines: body.lines });
-        // Si había borrador de ese proveedor, se sumó ahí; se guardan también notas y fecha
-        const o = (body.notes || body.expectedDate)
-          ? await api.updatePurchaseOrder(order.id, { notes: body.notes ?? order.notes ?? null, ...(body.expectedDate ? { expectedDate: body.expectedDate } : {}) })
-          : order;
-        showToast("success", `Guardado en ${o.folio}`);
-        navigate(`/planning/purchase-orders/${o.id}`, { replace: true });
-      } else if (po) {
+      if (po) {
         const o = await api.updatePurchaseOrder(po.id, { ...(status === "DRAFT" && supplierId !== po.supplier.id ? { supplierId } : {}), ...(linesEditable ? { lines: body.lines } : {}), notes: body.notes, expectedDate: body.expectedDate });
         fill(o);
         showToast("success", "Orden guardada");
@@ -132,9 +122,9 @@ export default function PurchaseOrderDetail() {
     catch { showToast("error", "No se pudo copiar; selecciona el texto a mano"); }
   };
 
-  if (!isNew && !po) return <p className="text-sm text-gray-500">Cargando orden…</p>;
-  const actions = isNew ? [] : PO_TRANSITIONS[status].filter((s) => s !== "PARTIAL" && s !== "RECEIVED");
-  const canReceive = !isNew && (status === "SENT" || status === "PARTIAL");
+  if (!po) return <p className="text-sm text-gray-500">Cargando orden…</p>;
+  const actions = PO_TRANSITIONS[status].filter((s) => s !== "PARTIAL" && s !== "RECEIVED");
+  const canReceive = status === "SENT" || status === "PARTIAL";
 
   return (
     <div className="space-y-5 max-w-6xl">
@@ -143,13 +133,12 @@ export default function PurchaseOrderDetail() {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold text-gray-900 flex items-center gap-3">
-            {isNew ? "Orden de modelos nuevos" : po!.folio}
-            {!isNew && <POStatusPill status={status} />}
+            {po.folio}
+            <POStatusPill status={status} />
           </h1>
-          {!isNew && <p className="text-sm text-gray-500">Creada {dateShort(po!.createdAt)}{po!.statusHistory.length > 1 ? ` · último cambio ${dateShort(po!.updatedAt)}` : ""}</p>}
-          {isNew && <p className="text-sm text-gray-500">Para modelos que aún no están en tu catálogo. Talla y color salen de tus catálogos. Lo que ya existe se agrega desde “Armar pedido”.</p>}
+          <p className="text-sm text-gray-500">Creada {dateShort(po.createdAt)}{po.statusHistory.length > 1 ? ` · último cambio ${dateShort(po.updatedAt)}` : ""}</p>
         </div>
-        {canManage && !isNew && !closed && (
+        {canManage && !closed && (
           <div className="flex flex-wrap gap-2">
             {canReceive && <Button onClick={startReceive} disabled={saving}>Registrar llegada</Button>}
             {actions.map((s) => (
@@ -168,7 +157,7 @@ export default function PurchaseOrderDetail() {
           <div className="bg-white border border-gray-200 rounded-lg p-4 grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               <Label className="text-xs text-gray-500">Proveedor</Label>
-              {canManage && (isNew || status === "DRAFT")
+              {canManage && status === "DRAFT"
                 ? <SupplierSelect value={supplierId} onChange={(v) => { setSupplierId(v); setDirty(true); }} />
                 : <p className="text-sm font-medium text-gray-900 mt-1">{po?.supplier.name}</p>}
               {po?.supplier.phone && <p className="text-xs text-gray-500 mt-1">{po.supplier.contactName ? `${po.supplier.contactName} · ` : ""}{po.supplier.phone}</p>}
@@ -194,7 +183,7 @@ export default function PurchaseOrderDetail() {
                   <th className="text-right px-2 py-2">Pares</th>
                   <th className="text-right px-2 py-2">Costo c/u</th>
                   <th className="text-right px-2 py-2">Subtotal</th>
-                  {!isNew && <th className="text-right px-2 py-2">Llegaron</th>}
+                  <th className="text-right px-2 py-2">Llegaron</th>
                   {linesEditable && <th className="w-8" />}
                 </tr>
               </thead>
@@ -244,14 +233,12 @@ export default function PurchaseOrderDetail() {
                           : money(l.unitCost)}
                       </td>
                       <td className="px-2 py-2 text-right whitespace-nowrap">{l.unitCost == null ? "—" : money(l.unitCost * l.quantity)}</td>
-                      {!isNew && (
-                        <td className="px-2 py-2 text-right">
-                          {receiving && l.lineId
-                            ? <Input type="number" min={0} max={l.quantity} value={received[l.lineId] ?? 0} className="w-16 ml-auto text-right" aria-label="Llegaron"
-                                onChange={(e) => setReceived((r) => ({ ...r, [l.lineId!]: Math.max(0, Math.min(l.quantity, Math.floor(Number(e.target.value)) || 0)) }))} />
-                            : <span className={(l.receivedQty ?? 0) >= l.quantity ? "text-emerald-700 font-medium" : "text-gray-500"}>{l.receivedQty ?? 0}</span>}
-                        </td>
-                      )}
+                      <td className="px-2 py-2 text-right">
+                        {receiving && l.lineId
+                          ? <Input type="number" min={0} max={l.quantity} value={received[l.lineId] ?? 0} className="w-16 ml-auto text-right" aria-label="Llegaron"
+                              onChange={(e) => setReceived((r) => ({ ...r, [l.lineId!]: Math.max(0, Math.min(l.quantity, Math.floor(Number(e.target.value)) || 0)) }))} />
+                          : <span className={(l.receivedQty ?? 0) >= l.quantity ? "text-emerald-700 font-medium" : "text-gray-500"}>{l.receivedQty ?? 0}</span>}
+                      </td>
                       {linesEditable && (
                         <td className="px-2 py-2">
                           <button type="button" onClick={() => removeLine(i)} className="text-gray-400 hover:text-red-600 mt-2" title="Quitar línea"><Trash2 className="w-4 h-4" /></button>
@@ -270,7 +257,7 @@ export default function PurchaseOrderDetail() {
                   <td className="px-2 py-2 text-right font-semibold">{totals.pieces}</td>
                   <td />
                   <td className="px-2 py-2 text-right font-semibold whitespace-nowrap">{money(totals.cost)}</td>
-                  {!isNew && <td className="px-2 py-2 text-right text-gray-500">{po?.totals.received ?? 0}</td>}
+                  <td className="px-2 py-2 text-right text-gray-500">{po.totals.received}</td>
                   {linesEditable && <td />}
                 </tr>
               </tfoot>
@@ -279,10 +266,7 @@ export default function PurchaseOrderDetail() {
 
           {linesEditable && (
             <div className="flex flex-wrap gap-2">
-              <Button variant="outline" onClick={() => { setLines((ls) => [...ls, newManual()]); setDirty(true); }}><Plus className="w-4 h-4 mr-1" />Modelo nuevo</Button>
-              {!isNew && po && (
-                <Button variant="outline" onClick={() => navigate(`/planning/restock?supplier=${po.supplier.id}`)}>Agregar del catálogo</Button>
-              )}
+              <Button variant="outline" onClick={() => navigate(`/planning/restock?supplier=${po.supplier.id}`)}>Agregar más modelos</Button>
             </div>
           )}
 
@@ -300,14 +284,14 @@ export default function PurchaseOrderDetail() {
           {formError && !target && <p className="text-sm text-red-600">{formError}</p>}
           {canManage && !closed && dirty && (
             <div className="flex gap-2">
-              <Button onClick={() => void save()} disabled={saving}>{saving ? "Guardando…" : isNew ? "Guardar orden" : "Guardar cambios"}</Button>
-              {!isNew && po && <Button variant="outline" onClick={() => fill(po)} disabled={saving}><X className="w-4 h-4 mr-1" />Descartar</Button>}
+              <Button onClick={() => void save()} disabled={saving}>{saving ? "Guardando…" : "Guardar cambios"}</Button>
+              <Button variant="outline" onClick={() => fill(po)} disabled={saving}><X className="w-4 h-4 mr-1" />Descartar</Button>
             </div>
           )}
         </div>
 
         {/* WhatsApp e historial */}
-        {!isNew && po && (
+        {(
           <aside className="space-y-4">
             <div className="bg-white border border-gray-200 rounded-lg p-4 space-y-2">
               <p className="text-sm font-semibold text-gray-900">Mandar al proveedor</p>
