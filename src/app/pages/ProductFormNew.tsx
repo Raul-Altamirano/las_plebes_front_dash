@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useMemo } from "react";
 import { useParams, Link, useNavigate } from "react-router";
 import {
   ArrowLeft,
@@ -205,6 +205,12 @@ export function ProductForm() {
 
   const handleChange = (field: keyof Product, value: any) => {
     setFormData((prev) => ({ ...prev, [field]: value }));
+    // Al cambiar variantes, quitar sus errores viejos (se vuelven a revisar al guardar)
+    if (field === "variants" && Object.keys(errors).some((k) => k.startsWith("variant-"))) {
+      setErrors((prev) =>
+        Object.fromEntries(Object.entries(prev).filter(([k]) => !k.startsWith("variant-"))),
+      );
+    }
     // Clear error for this field
     if (errors[field]) {
       setErrors((prev) => {
@@ -226,19 +232,56 @@ export function ProductForm() {
     setIsDirty(true);
   };
 
-  const validateForm = (targetStatus: ProductStatus): string[] => {
+  // Revisa el producto para un estado. Las fotos elegidas del equipo cuentan
+  // aunque todavía no estén subidas: se suben justo después de validar.
+  const checkProduct = (targetStatus: ProductStatus) => {
     const productToValidate = { ...formData, status: targetStatus };
-
     const validation =
       targetStatus === "DRAFT"
         ? validateProductDraft(productToValidate, products, id)
         : validateProductActive(productToValidate, products, id);
+    return {
+      errors: validation.errors.filter(
+        (err) => !(err.field === "images" && selectedImagesTotal > 0),
+      ),
+      warnings: validation.warnings,
+    };
+  };
 
-    // Las fotos elegidas del equipo cuentan aunque todavía no estén subidas:
-    // se suben justo después de validar.
-    const validationErrors = validation.errors.filter(
-      (err) => !(err.field === "images" && selectedImagesTotal > 0),
+  // ── Recuadro "Falta para guardar" ──────────────────────────────────────────
+  // Aparece después del primer intento fallido y se actualiza mientras llenas.
+  const [attemptedStatus, setAttemptedStatus] = useState<ProductStatus | null>(null);
+  const missing = useMemo(() => {
+    if (!attemptedStatus) return null;
+    const forDraft = checkProduct("DRAFT").errors;
+    if (attemptedStatus === "DRAFT") return { target: attemptedStatus, forDraft, forActiveOnly: [] as typeof forDraft };
+    const draftKeys = new Set(forDraft.map((e) => `${e.field}|${e.message}`));
+    const forActiveOnly = checkProduct(attemptedStatus).errors.filter(
+      (e) => !draftKeys.has(`${e.field}|${e.message}`),
     );
+    return { target: attemptedStatus, forDraft, forActiveOnly };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [attemptedStatus, formData, products, id, selectedImagesTotal]);
+
+  // Lleva la pantalla al campo del error (fotos y variantes → sección Variantes)
+  const scrollToField = (field: string) => {
+    const target =
+      field === "images" || field === "variants" || field.startsWith("variant-")
+        ? "field-variants"
+        : `field-${field}`;
+    const el = Array.from(document.querySelectorAll<HTMLElement>(`[id="${target}"]`)).find(
+      (e) => e.offsetParent !== null,
+    );
+    if (!el) return;
+    el.scrollIntoView({ behavior: "smooth", block: "center" });
+    if (el instanceof HTMLInputElement || el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement) {
+      el.focus({ preventScroll: true });
+    }
+  };
+
+  const validateForm = (targetStatus: ProductStatus): { field: string; message: string }[] => {
+    const validation = checkProduct(targetStatus);
+    const validationErrors = validation.errors;
 
     // Convert validation errors to record
     const errorRecord: Record<string, string> = {};
@@ -257,7 +300,7 @@ export function ProductForm() {
     console.log("[validateForm] formData.hasVariants:", formData.hasVariants); // ← agrega
     console.log("[validateForm] errors:", errorRecord); // ← agrega
 
-    return validationErrors.map((err) => err.message);
+    return validationErrors;
   };
 
   const handleSubmit = async (saveAsDraft: boolean = false) => {
@@ -272,15 +315,17 @@ export function ProductForm() {
       return;
     }
 
-    const validationMessages = validateForm(targetStatus);
-    if (validationMessages.length > 0) {
-      // Mostrar el motivo real (antes solo decía "corrige los errores")
+    const validationErrors = validateForm(targetStatus);
+    if (validationErrors.length > 0) {
+      // Mostrar el motivo real, la lista completa junto a los botones y llevar al primer campo
+      setAttemptedStatus(targetStatus);
       showToast(
         "error",
-        validationMessages.length === 1
-          ? validationMessages[0]
-          : `${validationMessages[0]} (y ${validationMessages.length - 1} más)`,
+        validationErrors.length === 1
+          ? validationErrors[0].message
+          : `${validationErrors[0].message} (y ${validationErrors.length - 1} más: revisa la lista junto a los botones)`,
       );
+      setTimeout(() => scrollToField(validationErrors[0].field), 50);
       return;
     }
 
@@ -664,7 +709,8 @@ export function ProductForm() {
               onChange={(e) =>
                 handleChange("stock", parseInt(e.target.value) || 0)
               }
-              className={`w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none ${
+              id="field-stock"
+                className={`w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none ${
                 errors.stock
                   ? "border-red-300 focus:ring-red-500"
                   : "border-gray-300"
@@ -777,6 +823,7 @@ export function ProductForm() {
                 type="text"
                 value={formData.name || ""}
                 onChange={(e) => handleChange("name", e.target.value)}
+                id="field-name"
                 className={`w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none ${
                   errors.name
                     ? "border-red-300 focus:ring-red-500"
@@ -833,7 +880,8 @@ export function ProductForm() {
                         .replace(/[^A-Z0-9-]/g, "");
                       handleChange("sku", val);
                     }}
-                    className={`w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none ${
+                    id="field-sku"
+                className={`w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none ${
                       errors.sku
                         ? "border-red-300 focus:ring-red-500"
                         : "border-gray-300"
@@ -953,6 +1001,7 @@ export function ProductForm() {
                 onChange={(e) =>
                   handleChange("categoryId", e.target.value || null)
                 }
+                id="field-categoryId"
                 className={`w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none ${
                   errors.categoryId
                     ? "border-red-300 focus:ring-red-500"
@@ -1056,7 +1105,8 @@ export function ProductForm() {
                     onChange={(e) =>
                       handleChange("price", parseFloat(e.target.value) || 0)
                     }
-                    className={`w-full pl-7 pr-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none ${
+                    id="field-price"
+                className={`w-full pl-7 pr-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none ${
                       errors.price
                         ? "border-red-300 focus:ring-red-500"
                         : "border-gray-300"
@@ -1090,7 +1140,8 @@ export function ProductForm() {
                   onChange={(e) =>
                     handleChange("stock", parseInt(e.target.value) || 0)
                   }
-                  className={`w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none ${
+                  id="field-stock"
+                className={`w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none ${
                     errors.stock
                       ? "border-red-300 focus:ring-red-500"
                       : "border-gray-300"
@@ -1235,7 +1286,7 @@ export function ProductForm() {
           </RequirePermission>
 
           {/* Variants */}
-          <div className="bg-white rounded-lg border border-gray-200 p-6 space-y-4">
+          <div id="field-variants" className="bg-white rounded-lg border border-gray-200 p-6 space-y-4">
             <h3 className="text-base font-semibold text-gray-900">Variantes</h3>
 
             <VariantEditor
@@ -1277,6 +1328,48 @@ export function ProductForm() {
           </div>
         </div>
       </div>
+
+      {/* Falta para guardar */}
+      {missing && (missing.forDraft.length > 0 || missing.forActiveOnly.length > 0) && (
+        <div className="bg-red-50 border border-red-200 rounded-lg p-4 space-y-3 text-sm" role="alert">
+          <p className="font-semibold text-red-800">Falta para guardar</p>
+          {missing.forDraft.length > 0 && (
+            <div>
+              <p className="text-red-700 mb-1">
+                {missing.target === "DRAFT" ? "Para guardarlo como borrador falta:" : "Falta (en cualquier estado):"}
+              </p>
+              <ul className="space-y-1">
+                {missing.forDraft.map((e) => (
+                  <li key={`${e.field}|${e.message}`}>
+                    <button type="button" onClick={() => scrollToField(e.field)} className="text-left text-red-700 underline-offset-2 hover:underline">
+                      • {e.message}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {missing.forActiveOnly.length > 0 && (
+            <div>
+              <p className="text-red-700 mb-1">
+                {missing.forDraft.length > 0 ? "Para publicarlo como Activo, además falta:" : "Para publicarlo como Activo falta:"}
+              </p>
+              <ul className="space-y-1">
+                {missing.forActiveOnly.map((e) => (
+                  <li key={`${e.field}|${e.message}`}>
+                    <button type="button" onClick={() => scrollToField(e.field)} className="text-left text-red-700 underline-offset-2 hover:underline">
+                      • {e.message}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              {missing.forDraft.length === 0 && !isEdit && (
+                <p className="text-gray-600 mt-2">Mientras, ya puedes guardarlo como borrador.</p>
+              )}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Actions */}
       <div className="flex items-center justify-between bg-white border border-gray-200 rounded-lg p-4">
