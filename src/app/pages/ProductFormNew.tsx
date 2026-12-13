@@ -514,16 +514,18 @@ export function ProductForm() {
 
         return g;
       });
+      // Precio/costo por talla: si la talla tenía el mismo precio que el producto (lo heredaba),
+      // sigue al precio nuevo. Solo se respeta el que se puso distinto a propósito.
+      const oldBasePrice = isEdit ? originalProduct?.price : undefined;
+      const oldBaseCost = isEdit ? originalProduct?.cost : undefined;
+      const hasOwn = (val: number | null | undefined, oldBase: number | null | undefined) =>
+        val !== undefined && val !== null && val > 0 && !(oldBase !== undefined && oldBase !== null && val === oldBase);
+
       const enrichedVariants = updatedVariants.map((v, index) => {
-        const inheritedPrice =
-          v.price !== undefined && v.price !== null && v.price > 0
-            ? v.price
-            : formData.price || 0;
+        const inheritedPrice = hasOwn(v.price, oldBasePrice) ? v.price! : formData.price || 0;
 
         const inheritedCost = formData.trackCost
-          ? v.cost !== undefined && v.cost !== null && v.cost > 0
-            ? v.cost
-            : formData.cost || 0
+          ? hasOwn(v.cost, oldBaseCost) ? v.cost! : formData.cost || 0
           : 0;
 
         const inheritedStock =
@@ -541,6 +543,12 @@ export function ProductForm() {
           images: v.images ?? [],
         };
       });
+      // Al backend solo va lo que guarda de cada variante. Las fotos viven en colorGroups;
+      // mandarlas repetidas en cada talla hacía que una bota de 70 variantes pasara de 100 KB.
+      const variantsPayload = enrichedVariants.map((v) => ({
+        id: v.id, sku: v.sku, size: v.size, color: v.color, colorId: v.colorId,
+        price: v.price, cost: v.cost, stock: v.stock,
+      }));
       console.log(
         "[handleSubmit] basePayload preview — colorGroups:",
         enrichedColorGroups,
@@ -559,7 +567,7 @@ export function ProductForm() {
         updatedAt: new Date().toISOString(),
         isArchived: originalProduct?.isArchived || false,
         hasVariants: formData.hasVariants || false,
-        variants: enrichedVariants, // ← reemplaza finalVariants
+        variants: variantsPayload,
         cost: formData.cost,
         colorHex: formData.colorHex || undefined,
         trackCost: formData.trackCost !== undefined ? formData.trackCost : true,
