@@ -23,6 +23,8 @@ import {
   INTENT_STATUS_LABEL, INTENT_STATUS_COLOR,
   CLABE_BANKS, PLAN_LABEL, PLAN_TRUST_LEVEL,
 } from '../types/payments';
+import { useEnsureLoaded } from '../hooks/useEnsureLoaded';
+import { RefreshButton } from '../components/RefreshButton';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 const fmt = (n: number) =>
@@ -1053,6 +1055,8 @@ const TABS: { key: Tab; label: string; Icon: React.ElementType }[] = [
 export function Payments() {
   const { hasPermission } = useAuth();
   const { paymentConfig, loading, patchConfig } = usePayments();
+  const { ensureLoaded: ensurePayments, lastFetch: paymentsLastFetch, refresh: refreshPayments } = usePayments();
+  useEnsureLoaded(ensurePayments);
   const flags = usePaymentFlags();
 
   const [activeTab,      setActiveTab]      = useState<Tab>('config');
@@ -1122,6 +1126,9 @@ export function Payments() {
             <div>
               <h1 className="text-xl font-bold text-gray-900">Pagos</h1>
               <p className="text-sm text-gray-500">Configura cómo quieres recibir el dinero de tus ventas</p>
+            </div>
+            <div className="ml-auto">
+              <RefreshButton loading={loading} lastFetch={paymentsLastFetch} onRefresh={refreshPayments} />
             </div>
           </div>
 

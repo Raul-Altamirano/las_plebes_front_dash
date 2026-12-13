@@ -21,10 +21,18 @@ import {
 } from '../utils/productHelpers';
 import { isOutOfStockDerived } from '../utils/stockHelpers';
 import { exportToCSV, formatDateForCSV, formatMoneyForCSV } from '../utils/csvExport';
+import { useEnsureLoaded } from '../hooks/useEnsureLoaded';
+import { RefreshButton } from '../components/RefreshButton';
+import { usePromotions } from '../store/PromotionsContext';
 
 export function Products() {
   const { products, bulkUpdateStatus, deleteProduct: archiveProduct } = useProductsStore();
 const { categories } = useCategories();
+  // Carga por sección: solo lo que usa esta pantalla, y solo la primera vez
+  const { ensureLoaded: ensureProducts, status: productsStatus, lastFetch: productsLastFetch, refresh: refreshProducts } = useProductsStore();
+  const { ensureLoaded: ensureCategories } = useCategories();
+  const { ensureLoaded: ensurePromotions } = usePromotions();
+  useEnsureLoaded(ensureProducts, ensureCategories, ensurePromotions);
   const { hasPermission, user } = useAuth();
   const { auditLog } = useAudit();
   const {
@@ -273,6 +281,7 @@ const category = allCategories.find(c => c.id === product.categoryId);
           </p>
         </div>
         <div className="flex items-center gap-2">
+          <RefreshButton status={productsStatus} lastFetch={productsLastFetch} onRefresh={refreshProducts} />
           <button
             onClick={handleExportCSV}
             className="inline-flex items-center justify-center gap-2 px-4 py-2 bg-white border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50 transition-colors"

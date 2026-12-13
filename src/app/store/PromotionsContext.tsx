@@ -1,4 +1,5 @@
-import { createContext, useContext, useState, useEffect, useMemo, ReactNode } from 'react';
+import { createContext, useContext, useState, useMemo, ReactNode } from 'react';
+import { useLoadOnce } from '../hooks/useLoadOnce';
 import type { Promotion } from '../types/promotion';
 import { promotionsApi, type CreatePromotionDto } from '../../api/promotions.api';
 import type { FetchStatus } from './ProductsContext';
@@ -10,6 +11,7 @@ interface PromotionsContextValue {
   status: FetchStatus;
   lastFetch: number | null;
   refresh: () => Promise<void>;
+  ensureLoaded: () => void;
   createPromotion: (dto: CreatePromotionDto) => Promise<Promotion>;
   updatePromotion: (id: string, dto: Partial<CreatePromotionDto>) => Promise<Promotion>;
   deletePromotion: (id: string) => Promise<void>;
@@ -42,9 +44,8 @@ export function PromotionsProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  useEffect(() => {
-    void refresh();
-  }, []);
+  // Carga por sección: la pantalla que necesita estos datos llama ensureLoaded()
+  const ensureLoaded = useLoadOnce(refresh);
 
   const createPromotion = async (dto: CreatePromotionDto): Promise<Promotion> => {
     setError(null);
@@ -75,7 +76,7 @@ export function PromotionsProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo(() => ({
     promotions, loading, error, status, lastFetch,
-    refresh, createPromotion, updatePromotion, deletePromotion, togglePromotion,
+    refresh, ensureLoaded, createPromotion, updatePromotion, deletePromotion, togglePromotion,
   }), [promotions, loading, error, status, lastFetch]);
 
   return (

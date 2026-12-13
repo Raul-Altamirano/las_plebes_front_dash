@@ -1,4 +1,5 @@
-import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useContext, useMemo, useState } from 'react';
+import { useLoadOnce } from '../hooks/useLoadOnce';
 import type { Coupon, CartItem, CouponValidationResult } from '../types/promotion';
 import { couponsApi, type CreateCouponDto } from '../../api/coupons.api';
 
@@ -6,7 +7,9 @@ type CouponsContextValue = {
   coupons: Coupon[];
   loading: boolean;
   error: string | null;
+  lastFetch: number | null;
   refresh: () => Promise<void>;
+  ensureLoaded: () => void;
   createCoupon: (dto: CreateCouponDto) => Promise<Coupon>;
   updateCoupon: (id: string, patch: Partial<CreateCouponDto>) => Promise<Coupon>;
   deleteCoupon: (id: string) => Promise<void>;
@@ -28,6 +31,7 @@ export function CouponsProvider({ children }: { children: React.ReactNode }) {
   const [coupons, setCoupons] = useState<Coupon[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError]     = useState<string | null>(null);
+  const [lastFetch, setLastFetch] = useState<number | null>(null);
 
   const refresh = async () => {
     setLoading(true);
@@ -35,6 +39,7 @@ export function CouponsProvider({ children }: { children: React.ReactNode }) {
     try {
       const data = await couponsApi.list();
       setCoupons(data);
+      setLastFetch(Date.now());
     } catch (e: any) {
       setError(e?.message ?? 'No se pudieron cargar cupones');
     } finally {
@@ -42,7 +47,8 @@ export function CouponsProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  useEffect(() => { void refresh(); }, []);
+  // Carga por sección: la pantalla que necesita estos datos llama ensureLoaded()
+  const ensureLoaded = useLoadOnce(refresh);
 
   const createCoupon = async (dto: CreateCouponDto): Promise<Coupon> => {
     setError(null);
@@ -86,8 +92,8 @@ export function CouponsProvider({ children }: { children: React.ReactNode }) {
   };
 
   const value = useMemo(
-    () => ({ coupons, loading, error, refresh, createCoupon, updateCoupon, deleteCoupon, validateCoupon, redeemCoupon }),
-    [coupons, loading, error],
+    () => ({ coupons, loading, error, lastFetch, refresh, ensureLoaded, createCoupon, updateCoupon, deleteCoupon, validateCoupon, redeemCoupon }),
+    [coupons, loading, error, lastFetch],
   );
 
   return <CouponsContext.Provider value={value}>{children}</CouponsContext.Provider>;

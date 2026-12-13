@@ -3,31 +3,17 @@ import React, {
   createContext,
   useContext,
   useReducer,
-  useEffect,
   useCallback,
   ReactNode,
 } from "react";
 import * as categoriesApi from "../../api/categories";
 import type { Category, CategoryFormData } from "../types/category";
 import { useAudit } from "./AuditContext";
+import { useLoadOnce } from "../hooks/useLoadOnce";
 
 // ─── Cache localStorage ───────────────────────────────────────────────────────
 const LS_KEY = "cache:categories";
-const CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutos
 
-type CacheEntry = { data: Category[]; ts: number };
-
-function readCache(): Category[] | null {
-  try {
-    const raw = localStorage.getItem(LS_KEY);
-    if (!raw) return null;
-    const entry: CacheEntry = JSON.parse(raw);
-    if (Date.now() - entry.ts > CACHE_TTL_MS) return null;
-    return entry.data;
-  } catch {
-    return null;
-  }
-}
 
 function writeCache(data: Category[]) {
   try {
@@ -100,6 +86,7 @@ interface CategoriesContextValue {
   error: string | null;
   lastFetch: number | null; 
   refresh: () => Promise<void>;
+  ensureLoaded: () => void;
   createCategory: (payload: CategoryFormData) => Promise<void>;
   updateCategory: (id: string, payload: Partial<CategoryFormData>) => Promise<void>;
   deleteCategory: (id: string) => Promise<void>;
@@ -134,14 +121,8 @@ const res = await categoriesApi.listCategories(true);
     }
   }, []);
 
-  // Al montar: cache primero (UI instantánea), fetch en background
-  useEffect(() => {
-    const cached = readCache();
-    if (cached) {
-      dispatch({ type: "SET_FROM_CACHE", payload: cached });
-    }
-    refresh();
-  }, [refresh]);
+// Carga por sección: la pantalla que necesita estos datos llama ensureLoaded()
+  const ensureLoaded = useLoadOnce(refresh);
 
 const createCategory = useCallback(
   async (payload: CategoryFormData) => {
@@ -224,6 +205,7 @@ const isSlugAvailable = useCallback(
         error: state.error,
         lastFetch: state.lastFetch,
         refresh,
+        ensureLoaded,
         createCategory,
         updateCategory,
         deleteCategory,
@@ -249,6 +231,7 @@ export function useCategoriesStore() {
         error: null,
         lastFetch: null,
         refresh: async () => {},
+        ensureLoaded: () => {},
         createCategory: async () => {},
         updateCategory: async () => {},
         deleteCategory: async () => {},

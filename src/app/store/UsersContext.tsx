@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useEffect, useReducer, useCallback, ReactNode } from "react";
+import { useLoadOnce } from "../hooks/useLoadOnce";
 import { toast } from "sonner";
 import { type SystemUser } from "../types/user";
 import { useAuth } from "../store/AuthContext";
@@ -14,19 +15,7 @@ import {
 
 // ─── Cache ────────────────────────────────────────────────────────────────────
 const LS_KEY = "cache:users";
-const CACHE_TTL_MS = 5 * 60 * 1000;
 
-type CacheEntry = { data: SystemUser[]; ts: number };
-
-function readCache(): SystemUser[] | null {
-  try {
-    const raw = localStorage.getItem(LS_KEY);
-    if (!raw) return null;
-    const entry: CacheEntry = JSON.parse(raw);
-    if (Date.now() - entry.ts > CACHE_TTL_MS) return null;
-    return entry.data;
-  } catch { return null; }
-}
 
 function writeCache(data: SystemUser[]) {
   try {
@@ -95,6 +84,7 @@ interface UsersContextValue {
   error: string | null;
   lastFetch: number | null;
   refresh: () => Promise<void>;
+  ensureLoaded: () => void;
   getUserById: (id: string) => SystemUser | undefined;
   getUserByEmail: (email: string) => SystemUser | undefined;
   createUser: (data: Omit<SystemUser, "id" | "createdAt" | "updatedAt"> & { password?: string }) => SystemUser;
@@ -139,17 +129,16 @@ export function UsersProvider({ children }: { children: ReactNode }) {
     }
   }, [isAuthenticated]);
 
-  // Al montar: cache primero, fetch en background
+  // Al cerrar sesión se vacía lo guardado
   useEffect(() => {
     if (!isAuthenticated) {
       dispatch({ type: "FETCH_OK", payload: [] });
       clearCache();
-      return;
     }
-    const cached = readCache();
-    if (cached) dispatch({ type: "SET_FROM_CACHE", payload: cached });
-    void refresh();
-  }, [isAuthenticated, refresh]);
+  }, [isAuthenticated]);
+
+  // Carga por sección: la pantalla que necesita estos datos llama ensureLoaded()
+  const ensureLoaded = useLoadOnce(refresh);
 
   const getUserById = useCallback(
     (id: string) => state.users.find((u) => u.id === id),
@@ -274,6 +263,7 @@ export function UsersProvider({ children }: { children: ReactNode }) {
         error: state.error,
         lastFetch: state.lastFetch,
         refresh,
+        ensureLoaded,
         getUserById,
         getUserByEmail,
         createUser,

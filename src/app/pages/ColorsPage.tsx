@@ -2,6 +2,8 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
 import { useColors } from '../store/ColorsContext';
 import type { Color, ColorFormData } from '../types/color.types';
+import { useEnsureLoaded } from '../hooks/useEnsureLoaded';
+import { RefreshButton } from '../components/RefreshButton';
 
 const toSlug = (name: string): string =>
   name
@@ -250,6 +252,8 @@ const ColorCard = ({ color, onEdit, onDelete, confirmDeleteId, onConfirmDelete, 
 
 const ColorsPage = () => {
   const { colors, status, createColor, updateColor, deleteColor, refresh } = useColors();
+  const { ensureLoaded: ensureColors, lastFetch: colorsLastFetch } = useColors();
+  useEnsureLoaded(ensureColors);
 
   const [modalOpen, setModalOpen]             = useState(false);
   const [editingColor, setEditingColor]       = useState<Color | null>(null);
@@ -327,6 +331,8 @@ const handleSave = async (formData: ColorFormData, id?: string) => {
           <h1 className="text-xl font-bold text-gray-900">Colores</h1>
           <p className="text-sm text-gray-500 mt-0.5">Catálogo de colores disponibles para variantes de productos</p>
         </div>
+        <div className="flex items-center gap-3">
+        <RefreshButton status={status} lastFetch={colorsLastFetch} onRefresh={refresh} />
         <button
           onClick={openCreate}
           className="flex items-center gap-2 bg-amber-600 hover:bg-amber-700 text-white text-sm font-medium px-4 py-2.5 rounded-xl transition-colors shadow-sm"
@@ -336,6 +342,7 @@ const handleSave = async (formData: ColorFormData, id?: string) => {
           </svg>
           Nuevo color
         </button>
+        </div>
       </div>
 
       <div className="p-6">

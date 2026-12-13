@@ -3,7 +3,6 @@ import React, {
   createContext,
   useContext,
   useReducer,
-  useEffect,
   useCallback,
   ReactNode,
 } from "react";
@@ -14,24 +13,11 @@ import {
   deleteColor as apiDeleteColor,
 } from "../../api/colors.api";
 import type { Color, ColorFormData } from "../types/color.types";
+import { useLoadOnce } from "../hooks/useLoadOnce";
 
 // ─── Cache localStorage ───────────────────────────────────────────────────────
 const LS_KEY = "cache:colors";
-const CACHE_TTL_MS = 5 * 60 * 1000;
 
-type CacheEntry = { data: Color[]; ts: number };
-
-function readCache(): Color[] | null {
-  try {
-    const raw = localStorage.getItem(LS_KEY);
-    if (!raw) return null;
-    const entry: CacheEntry = JSON.parse(raw);
-    if (Date.now() - entry.ts > CACHE_TTL_MS) return null;
-    return entry.data;
-  } catch {
-    return null;
-  }
-}
 
 function writeCache(data: Color[]) {
   try {
@@ -98,6 +84,7 @@ interface ColorsContextValue {
   error: string | null;
   lastFetch: number | null;
   refresh: () => Promise<void>;
+  ensureLoaded: () => void;
   createColor: (payload: ColorFormData) => Promise<void>;
   updateColor: (id: string, payload: Partial<ColorFormData>) => Promise<void>;
   deleteColor: (id: string) => Promise<void>;
@@ -127,13 +114,8 @@ export function ColorsProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  useEffect(() => {
-    const cached = readCache();
-    if (cached) {
-      dispatch({ type: "SET_FROM_CACHE", payload: cached });
-    }
-    refresh();
-  }, [refresh]);
+  // Carga por sección: la pantalla que necesita estos datos llama ensureLoaded()
+  const ensureLoaded = useLoadOnce(refresh);
 
   const createColor = useCallback(
     async (payload: ColorFormData) => {
@@ -172,6 +154,7 @@ export function ColorsProvider({ children }: { children: ReactNode }) {
         error: state.error,
         lastFetch: state.lastFetch,
         refresh,
+        ensureLoaded,
         createColor,
         updateColor,
         deleteColor,
@@ -194,6 +177,7 @@ export function useColorsStore() {
         error: null,
         lastFetch: null,
         refresh: async () => {},
+        ensureLoaded: () => {},
         createColor: async (_payload: ColorFormData) => {},
         updateColor: async (_id: string, _payload: Partial<ColorFormData>) => {},
         deleteColor: async (_id: string) => {},

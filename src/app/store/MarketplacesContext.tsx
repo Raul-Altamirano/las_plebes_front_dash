@@ -2,6 +2,7 @@
 import React, {
   createContext, useContext, useState, useEffect, useCallback, ReactNode,
 } from "react";
+import { useLoadOnce } from "../hooks/useLoadOnce";
 import type {
   MarketplacePlatform, MarketplaceConnection, ProductMarketplaceStatus, PlatformStats,
 } from "../types/marketplace";
@@ -42,6 +43,9 @@ interface MarketplacesContextValue extends MarketplacesState {
   getProductStatus: (productId: string, platform: MarketplacePlatform) => ProductMarketplaceStatus | undefined;
   isPlatformConnected: (platform: MarketplacePlatform) => boolean;
   refreshFacebook: () => Promise<void>;
+  lastFetch: number | null;
+  refresh: () => Promise<void>;
+  ensureLoaded: () => void;
   reloadFacebookStatus: () => Promise<void>;
   setupAccount: (accountId: string, config: SetupAccountConfig) => Promise<void>;
   setAsPrimary: (accountId: string) => Promise<void>;
@@ -119,8 +123,6 @@ export function MarketplacesProvider({ children }: { children: ReactNode }) {
     showWizard: false,
   });
 
-  useEffect(() => { reloadFacebookStatus(); }, []);
-  useEffect(() => { loadFacebookProducts(); }, []);
   useEffect(() => {
     setState((prev) => ({ ...prev, platformStats: calculateStats(prev.productStatuses) }));
   }, [state.productStatuses]);
@@ -168,11 +170,20 @@ export function MarketplacesProvider({ children }: { children: ReactNode }) {
         );
       });
       setState((prev) => ({ ...prev, productStatuses: statuses, loading: false }));
+      setLastFetch(Date.now());
     } catch (err) {
       console.error("[MARKETPLACE] Error loading Facebook products:", err);
       setState((prev) => ({ ...prev, loading: false }));
     }
   };
+
+  // Carga por sección: estado de Facebook + productos publicados, solo al entrar a Marketplaces
+  const [lastFetch, setLastFetch] = useState<number | null>(null);
+  const refresh = async () => {
+    setState((prev) => ({ ...prev, loading: true }));
+    await Promise.all([reloadFacebookStatus(), loadFacebookProducts()]);
+  };
+  const ensureLoaded = useLoadOnce(refresh);
 
   const refreshFacebook = async () => {
     setState((prev) => ({ ...prev, loading: true }));
@@ -310,6 +321,7 @@ export function MarketplacesProvider({ children }: { children: ReactNode }) {
     getProductStatuses, getProductStatus, isPlatformConnected, refreshFacebook,
     reloadFacebookStatus, setupAccount, setAsPrimary, togglePage, setCatalog,
     refreshCatalogs, removeAccount, closeWizard, openWizard,
+    lastFetch, refresh, ensureLoaded,
   };
 
   return <MarketplacesContext.Provider value={value}>{children}</MarketplacesContext.Provider>;

@@ -7,12 +7,16 @@ import { NotAuthorized } from '../components/NotAuthorized';
 import { RefreshButton } from "../components/RefreshButton";
 import { useUsers } from "../store/UsersContext";
 import { useRoles } from "../store/RolesContext";
+import { useEnsureLoaded } from "../hooks/useEnsureLoaded";
 
 export function UsersAndRoles() {
   const { hasPermission } = useAuth();
   // ✅ hooks DENTRO del componente
   const { status: usersStatus, lastFetch: usersLastFetch, refresh: refreshUsers } = useUsers();
   const { status: rolesStatus, lastFetch: rolesLastFetch, refresh: refreshRoles } = useRoles();
+  const { ensureLoaded: ensureUsers } = useUsers();
+  const { ensureLoaded: ensureRoles } = useRoles();
+  useEnsureLoaded(ensureUsers, ensureRoles);
 
   const [activeTab, setActiveTab] = useState(() => {
     if (hasPermission('user:manage')) return 'users';

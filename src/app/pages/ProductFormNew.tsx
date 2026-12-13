@@ -46,6 +46,7 @@ import type {
 } from "../types/product";
 import { Switch } from "../components/ui/switch";
 import { Label } from "../components/ui/label";
+import { useEnsureLoaded } from '../hooks/useEnsureLoaded';
 
 const haveVariantsChanged = (
   original: ProductVariant[] | undefined,
@@ -83,6 +84,9 @@ export function ProductForm() {
 
   // ─── Colores del catálogo ──────────────────────────────────────────────────
   const { colors } = useColors();
+  const { ensureLoaded: ensureCategories } = useCategories();
+  const { ensureLoaded: ensureColors } = useColors();
+  useEnsureLoaded(ensureCategories, ensureColors);
 
   const { showToast } = useToast();
   const { currentUser, hasPermission } = useAuth();

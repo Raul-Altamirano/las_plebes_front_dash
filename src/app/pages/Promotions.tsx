@@ -21,6 +21,7 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '../components/ui/select';
 import type { Promotion, DiscountType, PromotionScope, PromotionStatus, PromotionWarning } from '../types/promotion';
+import { useEnsureLoaded } from '../hooks/useEnsureLoaded';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -73,6 +74,10 @@ export default function Promotions() {
   } = usePromotions();
   const { categories } = useCategories();
   const { products }   = useProducts();
+  const { ensureLoaded: ensurePromotions } = usePromotions();
+  const { ensureLoaded: ensureCategories } = useCategories();
+  const { ensureLoaded: ensureProducts } = useProducts();
+  useEnsureLoaded(ensurePromotions, ensureCategories, ensureProducts);
   const { auditLog }   = useAudit();
   const { showToast }  = useToast();
 

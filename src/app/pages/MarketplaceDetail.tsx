@@ -15,6 +15,7 @@ import {
   PLATFORM_LABELS, PLATFORM_SHORT_LABELS,
   SYNC_STATUS_LABELS, SYNC_STATUS_COLORS,
 } from "../types/marketplace";
+import { useEnsureLoaded } from '../hooks/useEnsureLoaded';
 
 type TabKey = "all" | "published" | "unpublished" | "errors";
 
@@ -40,6 +41,8 @@ export function MarketplaceDetail() {
     facebookStatus, showWizard, wizardAccountId, wizardIsFirst,
     openWizard, closeWizard, reloadFacebookStatus,
   } = useMarketplaces();
+  const { ensureLoaded: ensureMarketplaces } = useMarketplaces();
+  useEnsureLoaded(ensureMarketplaces);
 
   const connection = getConnectionStatus(platform);
   const stats = getPlatformStats(platform);

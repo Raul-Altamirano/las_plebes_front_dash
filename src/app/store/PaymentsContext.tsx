@@ -5,7 +5,7 @@
  */
 
 import React, {
-  createContext, useContext, useState, useEffect,
+  createContext, useContext, useState,
   useCallback, ReactNode,
 } from 'react';
 import type {
@@ -20,6 +20,7 @@ import {
   getPaymentConfig, updatePaymentConfig,
 } from '../services/paymentsService';
 import { useAudit } from './AuditContext';
+import { useLoadOnce } from '../hooks/useLoadOnce';
 
 // ── State ─────────────────────────────────────────────────────────────────────
 interface PaymentsState {
@@ -39,6 +40,9 @@ interface PaymentsState {
 
 // ── Context value ─────────────────────────────────────────────────────────────
 interface PaymentsContextValue extends PaymentsState {
+  lastFetch:          number | null;
+  refresh:            () => Promise<void>;
+  ensureLoaded:       () => void;
   refreshGateways:    () => Promise<void>;
   refreshIntents:     (filters?: IntentFilters) => Promise<void>;
   refreshStats:       (opts?: StatsOptions) => Promise<void>;
@@ -76,28 +80,31 @@ export function PaymentsProvider({ children }: { children: ReactNode }) {
   const [activeFilters, setActiveFilters] = useState<IntentFilters>(INIT_FILTERS);
   const [statsPeriod, setStatsPeriod]     = useState<StatsOptions['period']>('month');
 
-  // ── Carga inicial: gateways + tenantGateways + paymentConfig ──────────────
-  useEffect(() => {
-    (async () => {
-      try {
-        const [gateways, tenantGateways, paymentConfig] = await Promise.all([
-          getGateways(),
-          getTenantGateways(),
-          getPaymentConfig(),
-        ]);
-        setState(prev => ({
-          ...prev,
-          gateways,
-          tenantGateways,
-          paymentConfig,
-          loading: false,
-        }));
-      } catch (err) {
-        console.error('[PaymentsContext] Error en carga inicial:', err);
-        setState(prev => ({ ...prev, loading: false }));
-      }
-    })();
+  // ── Carga inicial (por sección): gateways + tenantGateways + paymentConfig ─
+  const [lastFetch, setLastFetch] = useState<number | null>(null);
+  const loadInitial = useCallback(async () => {
+    setState(prev => ({ ...prev, loading: true }));
+    try {
+      const [gateways, tenantGateways, paymentConfig] = await Promise.all([
+        getGateways(),
+        getTenantGateways(),
+        getPaymentConfig(),
+      ]);
+      setState(prev => ({
+        ...prev,
+        gateways,
+        tenantGateways,
+        paymentConfig,
+        loading: false,
+      }));
+      setLastFetch(Date.now());
+    } catch (err) {
+      console.error('[PaymentsContext] Error en carga inicial:', err);
+      setState(prev => ({ ...prev, loading: false }));
+    }
   }, []);
+  // La pantalla de Pagos llama ensureLoaded(); el botón "Actualizar" llama refresh()
+  const ensureLoaded = useLoadOnce(loadInitial);
 
   // ── Refresh gateways ───────────────────────────────────────────────────────
   const refreshGateways = useCallback(async () => {
@@ -184,6 +191,9 @@ export function PaymentsProvider({ children }: { children: ReactNode }) {
   const value: PaymentsContextValue = {
     ...state,
     refreshGateways,
+    lastFetch,
+    refresh: loadInitial,
+    ensureLoaded,
     refreshIntents,
     refreshStats,
     connectGateway,

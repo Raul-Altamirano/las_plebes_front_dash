@@ -24,6 +24,7 @@ import {
 import { formatDistanceToNow } from 'date-fns';
 import { es } from 'date-fns/locale';
 import { RefreshButton } from '../components/RefreshButton';
+import { useEnsureLoaded } from '../hooks/useEnsureLoaded';
 
 // ─── Safe date formatter ─────────────────────────────────────────────────────
 
@@ -70,6 +71,9 @@ export function Categories() {
           isNameAvailable, isSlugAvailable, restoreCategory,
           status, lastFetch, refresh } = useCategories();
   const { products }      = useProducts();
+  const { ensureLoaded: ensureCategories } = useCategories();
+  const { ensureLoaded: ensureProducts } = useProducts();
+  useEnsureLoaded(ensureCategories, ensureProducts);
   const { hasPermission } = useAuth();
   const { auditLog }      = useAudit();
 

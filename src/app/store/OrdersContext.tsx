@@ -50,7 +50,9 @@ export interface OrdersContextType {
   error: string | null;
 
   // CRUD
-  fetchOrders: (params?: ListOrdersParams) => Promise<void>;
+  /** Lista de pedidos. Si los filtros son los mismos que la última vez, no vuelve a pedir (usa lo guardado) salvo con { force: true }. */
+  fetchOrders: (params?: ListOrdersParams, opts?: { force?: boolean }) => Promise<void>;
+  lastFetch: number | null;
   getOrder: (id: string) => Promise<OrderDTO>;
   createOrder: (body: CreateOrderBody) => Promise<OrderDTO>;
   updateStatus: (id: string, status: OrderStatus) => Promise<void>;
@@ -87,7 +89,14 @@ export function OrdersProvider({ children }: { children: ReactNode }) {
 
   // ── fetchOrders ────────────────────────────────────────────────────────────
 
-  const fetchOrders = useCallback(async (params: ListOrdersParams = {}) => {
+  // Carga por sección: recuerda los últimos filtros pedidos; al regresar a Pedidos no se vuelve a pedir
+  const lastKey = useRef<string | null>(null);
+  const [lastFetch, setLastFetch] = useState<number | null>(null);
+
+  const fetchOrders = useCallback(async (params: ListOrdersParams = {}, opts: { force?: boolean } = {}) => {
+    const key = JSON.stringify(params);
+    if (!opts.force && key === lastKey.current) return;
+    lastKey.current = key;
     setLoading(true);
     setError(null);
     try {
@@ -96,7 +105,9 @@ export function OrdersProvider({ children }: { children: ReactNode }) {
       setTotal(res.pagination.total);
       setPage(res.pagination.page);
       setTotalPages(res.pagination.totalPages);
+      setLastFetch(Date.now());
     } catch (err: any) {
+      lastKey.current = null; // si falló, la próxima vez sí se vuelve a intentar
       const msg = err?.message ?? "Error al cargar pedidos";
       setError(msg);
       console.error("[OrdersContext] fetchOrders:", err);
@@ -217,6 +228,7 @@ export function OrdersProvider({ children }: { children: ReactNode }) {
         loading,
         error,
         fetchOrders,
+        lastFetch,
         getOrder,
         createOrder,
         updateStatus,

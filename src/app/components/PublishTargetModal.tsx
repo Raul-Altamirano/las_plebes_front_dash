@@ -3,6 +3,7 @@ import React, { useState } from "react";
 import { X, Loader2 } from "lucide-react";
 import { useMarketplaces } from "../store/MarketplacesContext";
 import type { FacebookAccount, FacebookPage } from "../../api/marketplaces";
+import { useEnsureLoaded } from '../hooks/useEnsureLoaded';
 
 interface Props {
   mode: "sync-all" | "sync-one" | "unpublish-all";
@@ -13,7 +14,8 @@ interface Props {
 }
 
 export function PublishTargetModal({ mode, productId, productName, onConfirm, onClose }: Props) {
-  const { facebookStatus } = useMarketplaces();
+  const { facebookStatus, ensureLoaded: ensureMarketplaces } = useMarketplaces();
+  useEnsureLoaded(ensureMarketplaces);
 
   const [selectedPageId, setSelectedPageId] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
