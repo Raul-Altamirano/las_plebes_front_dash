@@ -111,6 +111,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     localStorage.removeItem(LS_CURRENT_USER_ID);
 
     setToken(null);
+
+    // Carga por sección: lo guardado en memoria y en caché es de este usuario.
+    // Se borra todo y se recarga en /login para que no se mezcle con el siguiente.
+    try {
+      Object.keys(localStorage)
+        .filter((k) => k.startsWith("cache:"))
+        .forEach((k) => localStorage.removeItem(k));
+    } catch {}
+    window.location.replace("/login");
   };
 
   // lo que el selector necesita (cambiar id)

@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useEffect, useReducer, useCallback, ReactNode } from "react";
+import { useLoadOnce } from "../hooks/useLoadOnce";
 import { toast } from "sonner";
 import { type SystemRole } from "../types/user";
 import { useAuth } from "../store/AuthContext";
@@ -10,19 +11,7 @@ import {
 
 // ─── Cache ────────────────────────────────────────────────────────────────────
 const LS_KEY = "cache:roles";
-const CACHE_TTL_MS = 5 * 60 * 1000;
 
-type CacheEntry = { data: SystemRole[]; ts: number };
-
-function readCache(): SystemRole[] | null {
-  try {
-    const raw = localStorage.getItem(LS_KEY);
-    if (!raw) return null;
-    const entry: CacheEntry = JSON.parse(raw);
-    if (Date.now() - entry.ts > CACHE_TTL_MS) return null;
-    return entry.data;
-  } catch { return null; }
-}
 
 function writeCache(data: SystemRole[]) {
   try {
@@ -79,6 +68,7 @@ interface RolesContextValue {
   error: string | null;
   lastFetch: number | null;
   refresh: () => Promise<void>;
+  ensureLoaded: () => void;
   getRoleById: (id: string) => SystemRole | undefined;
   getRoleByName: (name: string) => SystemRole | undefined;
   createRole: (data: Omit<SystemRole, "id" | "createdAt" | "updatedAt">) => SystemRole;
@@ -115,15 +105,15 @@ export function RolesProvider({ children }: { children: ReactNode }) {
     }
   }, [isAuthenticated]);
 
+  // Al cerrar sesión se vacía lo guardado
   useEffect(() => {
     if (!isAuthenticated) {
       dispatch({ type: "FETCH_OK", payload: [] });
-      return;
     }
-    const cached = readCache();
-    if (cached) dispatch({ type: "SET_FROM_CACHE", payload: cached });
-    void refresh();
-  }, [isAuthenticated, refresh]);
+  }, [isAuthenticated]);
+
+  // Carga por sección: la pantalla que necesita estos datos llama ensureLoaded()
+  const ensureLoaded = useLoadOnce(refresh);
 
   const getRoleById = useCallback(
     (id: string) => state.roles.find((r) => r.id === id),
@@ -222,6 +212,7 @@ export function RolesProvider({ children }: { children: ReactNode }) {
         error: state.error,
         lastFetch: state.lastFetch,
         refresh,
+        ensureLoaded,
         getRoleById,
         getRoleByName,
         createRole,

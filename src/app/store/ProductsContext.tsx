@@ -3,7 +3,6 @@ import React, {
   createContext,
   useContext,
   useReducer,
-  useEffect,
   useCallback,
   ReactNode,
 } from "react";
@@ -11,24 +10,11 @@ import * as productsApi from "../../api/products";
 import type { Product, ProductStatus } from "../types/product";
 import type { CreateProductPayload, UpdateProductPayload } from "../../api/products";
 import { useAudit } from "./AuditContext";
+import { useLoadOnce } from "../hooks/useLoadOnce";
 
 // ─── Cache localStorage ───────────────────────────────────────────────────────
 const LS_KEY = "cache:products";
-const CACHE_TTL_MS = 5 * 60 * 1000;
 
-type CacheEntry = { data: Product[]; ts: number };
-
-function readCache(): Product[] | null {
-  try {
-    const raw = localStorage.getItem(LS_KEY);
-    if (!raw) return null;
-    const entry: CacheEntry = JSON.parse(raw);
-    if (Date.now() - entry.ts > CACHE_TTL_MS) return null;
-    return entry.data;
-  } catch {
-    return null;
-  }
-}
 
 function writeCache(data: Product[]) {
   try {
@@ -103,6 +89,7 @@ interface ProductsContextValue {
   error: string | null;
   lastFetch: number | null;
   refresh: () => Promise<void>;
+  ensureLoaded: () => void;
   createProduct: (payload: CreateProductPayload) => Promise<void>;
   updateProduct: (id: string, payload: UpdateProductPayload) => Promise<void>;
   deleteProduct: (id: string) => Promise<void>;
@@ -139,12 +126,8 @@ const res = await productsApi.listProducts({ limit: 500 });
     }
   }, []);
 
-  // Al montar: cache primero, fetch en background
-  useEffect(() => {
-    const cached = readCache();
-    if (cached) dispatch({ type: "SET_FROM_CACHE", payload: cached });
-    refresh();
-  }, [refresh]);
+// Carga por sección: la pantalla que necesita estos datos llama ensureLoaded()
+  const ensureLoaded = useLoadOnce(refresh);
 
 const createProduct = useCallback(
   async (payload: CreateProductPayload) => {
@@ -262,6 +245,7 @@ const bulkUpdateStatus = useCallback(
         error: state.error,
         lastFetch: state.lastFetch,
         refresh,
+        ensureLoaded,
         createProduct,
         updateProduct,
         deleteProduct,
@@ -289,6 +273,7 @@ export function useProductsStore() {
         error: null,
         lastFetch: null,
         refresh: async () => {},
+        ensureLoaded: () => {},
         createProduct: async () => {},
         updateProduct: async () => {},
         deleteProduct: async () => {},
