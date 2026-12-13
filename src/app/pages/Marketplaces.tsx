@@ -11,6 +11,8 @@ import {
   CONNECTION_STATUS_LABELS,
   CONNECTION_STATUS_COLORS,
 } from '../types/marketplace';
+import { useEnsureLoaded } from '../hooks/useEnsureLoaded';
+import { RefreshButton } from '../components/RefreshButton';
 
 // Íconos por plataforma (usando emojis simples para este ejemplo)
 const PLATFORM_ICONS: Record<MarketplacePlatform, string> = {
@@ -30,6 +32,8 @@ export function Marketplaces() {
     connectPlatform,
     disconnectPlatform,
   } = useMarketplaces();
+  const { ensureLoaded: ensureMarketplaces, lastFetch: marketplacesLastFetch, refresh: refreshMarketplaces } = useMarketplaces();
+  useEnsureLoaded(ensureMarketplaces);
 
   const [connectingPlatform, setConnectingPlatform] = useState<MarketplacePlatform | null>(null);
   const [disconnectingPlatform, setDisconnectingPlatform] = useState<MarketplacePlatform | null>(null);
@@ -87,7 +91,10 @@ if (loading) {
     <div className="space-y-6">
       {/* Sección 1: Cards de plataformas */}
       <div>
-        <h2 className="text-lg font-semibold text-gray-900 mb-4">Plataformas</h2>
+        <div className="flex items-center justify-between mb-4">
+          <h2 className="text-lg font-semibold text-gray-900">Plataformas</h2>
+          <RefreshButton loading={loading} lastFetch={marketplacesLastFetch} onRefresh={refreshMarketplaces} />
+        </div>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {connections.map((connection) => {
             const stats = platformStats.find(s => s.platform === connection.platform);

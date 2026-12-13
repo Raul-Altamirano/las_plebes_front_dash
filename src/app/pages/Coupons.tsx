@@ -21,6 +21,7 @@ import {
 } from '../components/ui/select';
 import type { Coupon, Promotion } from '../types/promotion';
 import type { CreateCouponDto } from '../../api/coupons.api';
+import { useEnsureLoaded } from '../hooks/useEnsureLoaded';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -70,6 +71,9 @@ type CouponStatusFilter = 'ALL' | 'ACTIVE' | 'INACTIVE' | 'EXPIRED' | 'SCHEDULED
 export default function Coupons() {
   const { coupons, createCoupon, updateCoupon, deleteCoupon, loading, refresh } = useCoupons();
   const { promotions } = usePromotions();
+  const { ensureLoaded: ensureCoupons, lastFetch: couponsLastFetch } = useCoupons();
+  const { ensureLoaded: ensurePromotions } = usePromotions();
+  useEnsureLoaded(ensureCoupons, ensurePromotions);
   const { auditLog }   = useAudit();
   const { showToast }  = useToast();
 
@@ -237,7 +241,7 @@ export default function Coupons() {
           </p>
         </div>
         <div className="flex items-center gap-3">
-          <RefreshButton status={loading ? 'loading' : 'success'} lastFetch={null} onRefresh={refresh} />
+          <RefreshButton loading={loading} lastFetch={couponsLastFetch} onRefresh={refresh} />
           <Button onClick={openCreateDialog}>
             <Plus className="size-4" /> Nuevo Cupón
           </Button>

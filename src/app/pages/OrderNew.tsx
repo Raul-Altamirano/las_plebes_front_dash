@@ -14,6 +14,7 @@ import {
   OrderChannel,
   OrderStatus,
 } from "../services/ordersApi";
+import { useEnsureLoaded } from '../hooks/useEnsureLoaded';
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -45,6 +46,8 @@ export default function OrderNew() {
   const navigate = useNavigate();
   const { createOrder } = useOrders();
   const { products } = useProducts();
+  const { ensureLoaded: ensureProducts } = useProducts();
+  useEnsureLoaded(ensureProducts);
   const { customers } = useCustomers();
 
   // ── Estado del formulario ─────────────────────────────────────────────────

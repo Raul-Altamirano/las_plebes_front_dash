@@ -10,11 +10,16 @@ import {
   SelectTrigger,
   SelectValue,
 } from './ui/select';
+import { useEnsureLoaded } from '../hooks/useEnsureLoaded';
 
 export function UserSelector() {
   const { currentUserId, setCurrentUser, currentUser } = useAuth();
   const { users } = useUsers();
   const { getRoleById } = useRoles();
+  // Carga por sección: usuarios y roles solo cuando aparece el selector
+  const { ensureLoaded: ensureUsers } = useUsers();
+  const { ensureLoaded: ensureRoles } = useRoles();
+  useEnsureLoaded(ensureUsers, ensureRoles);
   const { auditLog } = useAudit();
 
   const handleUserChange = (userId: string) => {

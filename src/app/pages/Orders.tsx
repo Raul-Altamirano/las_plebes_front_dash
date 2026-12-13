@@ -2,13 +2,14 @@
 import { useEffect, useState, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  Plus, Search, Filter, RefreshCw, FileText,
+  Plus, Search, Filter, FileText,
   ChevronLeft, ChevronRight, X,
 } from 'lucide-react';
 import { useOrders } from '../store/OrdersContext';
 import { useAuth } from '../store/AuthContext';
 import { OrderStatus, OrderChannel, PaymentMethod } from '../services/ordersApi';
 import { useDebounce } from '../hooks/useDebounce';
+import { RefreshButton } from '../components/RefreshButton';
 
 // ─── Helpers de presentación ─────────────────────────────────────────────────
 
@@ -74,7 +75,7 @@ const ALL_STATUSES: OrderStatus[] = [
 export default function Orders() {
   const navigate   = useNavigate();
   const { hasPermission } = useAuth();
-  const { orders, total, page, totalPages, loading, error, fetchOrders } = useOrders();
+  const { orders, total, page, totalPages, loading, error, fetchOrders, lastFetch } = useOrders();
 
   // Filtros locales
   const [search,        setSearch]        = useState('');
@@ -90,8 +91,9 @@ export default function Orders() {
 
   // ── Fetch cada vez que cambien los filtros ────────────────────────────────
 
+  // Con los mismos filtros no se vuelve a pedir (se usa lo guardado); force=true lo usa el botón Actualizar
   const load = useCallback(
-    (p = currentPage) => {
+    (p = currentPage, force = false) => {
       fetchOrders({
         search:        debouncedSearch || undefined,
         status:        statusFilter   || undefined,
@@ -101,7 +103,7 @@ export default function Orders() {
         toDate:        toDate         || undefined,
         page:          p,
         limit:         PAGE_SIZE,
-      });
+      }, { force });
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [debouncedSearch, statusFilter, channelFilter, pmFilter, fromDate, toDate, currentPage],
@@ -141,13 +143,7 @@ export default function Orders() {
           </p>
         </div>
         <div className="flex gap-2">
-          <button
-            onClick={() => load()}
-            className="p-2 text-gray-500 hover:text-gray-700 hover:bg-gray-100 rounded-lg transition"
-            title="Actualizar"
-          >
-            <RefreshCw size={18} className={loading ? 'animate-spin' : ''} />
-          </button>
+          <RefreshButton lastFetch={lastFetch} loading={loading} onRefresh={() => load(currentPage, true)} />
           {hasPermission('order:create') && (
             <button
               onClick={() => navigate('/orders/new')}

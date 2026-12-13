@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useEffect } from 'react';
 import { useProducts } from '../store/ProductsContext';
 import { useOrders } from '../store/OrdersContext';
 import { useCustomers } from '../store/CustomersContext';
@@ -28,7 +28,11 @@ export interface SearchTotals {
 }
 
 export function useGlobalSearch(query: string) {
-  const { products } = useProducts();
+  const { products, ensureLoaded: ensureProducts } = useProducts();
+  // Carga por sección: los productos se piden hasta que se busca algo
+  useEffect(() => {
+    if (query.trim()) ensureProducts();
+  }, [query, ensureProducts]);
   const { orders } = useOrders();
   const { customers } = useCustomers();
   const { rmas } = useRMA();
