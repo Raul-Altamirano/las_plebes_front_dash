@@ -13,6 +13,12 @@ export interface ValidationResult {
   warnings: ValidationError[];
 }
 
+/** Nombre legible de una variante para los mensajes: "Negro · talla 25" (o "Variante 3" si no tiene ni color ni talla) */
+function variantLabel(variant: { color?: string; size?: string }, index: number): string {
+  const parts = [variant.color?.trim(), variant.size?.trim() ? `talla ${variant.size.trim()}` : ""].filter(Boolean);
+  return parts.length > 0 ? parts.join(" · ") : `Variante ${index + 1}`;
+}
+
 export function validateProductDraft(
   product: Partial<Product>,
   allProducts: Product[],
@@ -35,7 +41,6 @@ export function validateProductDraft(
   }
 
   // Validaciones de variantes
-  // Validaciones de variantes
   if (product.hasVariants) {
     if (!product.variants || product.variants.length === 0) {
       errors.push({
@@ -48,7 +53,7 @@ export function validateProductDraft(
         if (!variant.sku || variant.sku.trim() === "") {
           errors.push({
             field: `variant-${index}-sku`,
-            message: `Variante ${index + 1}: SKU requerido`,
+            message: `${variantLabel(variant, index)}: SKU requerido`,
           });
         } else {
           const skuInUse = allProducts.some((p) => {
@@ -62,7 +67,7 @@ export function validateProductDraft(
           if (skuInUse) {
             errors.push({
               field: `variant-${index}-sku`,
-              message: `Variante ${index + 1}: SKU ya está en uso`,
+              message: `${variantLabel(variant, index)}: SKU ya está en uso`,
             });
           }
         }
@@ -72,7 +77,7 @@ export function validateProductDraft(
           errors.push({
             // ← errors no warnings
             field: `variant-${index}-options`,
-            message: `Variante ${index + 1}: Debe tener al menos talla o color`,
+            message: `${variantLabel(variant, index)}: Debe tener al menos talla o color`,
           });
         }
 
@@ -97,7 +102,7 @@ export function validateProductDraft(
           if (duplicateIndex !== -1) {
             errors.push({
               field: `variant-${index}-combination`,
-              message: `Variante ${index + 1}: la combinación color + talla ya existe`,
+              message: `${variantLabel(variant, index)}: la combinación color + talla ya existe`,
             });
           }
         }
@@ -106,7 +111,7 @@ export function validateProductDraft(
         if (variant.stock < 0) {
           errors.push({
             field: `variant-${index}-stock`,
-            message: `Variante ${index + 1}: Stock no puede ser negativo`,
+            message: `${variantLabel(variant, index)}: Stock no puede ser negativo`,
           });
         }
       });

@@ -342,8 +342,21 @@ const handleColorUploadRef = (repId: string, ref: () => Promise<ProductImage[] |
                   updatedAt: new Date().toISOString(),
                 };
 
+                // Errores de las variantes de este color (llaves "variant-{i}-…")
+                const cardErrors = Array.from(new Set(
+                  Object.entries(variantErrors)
+                    .filter(([key]) => key.startsWith("variant-"))
+                    .filter(([key]) => variants[parseInt(key.split("-")[1], 10)]?.colorId === card.colorId)
+                    .map(([, msg]) => msg),
+                ));
+
                 return (
-                  <Card key={card.tempId} className="p-4 border-l-4" style={{ borderLeftColor: card.colorHex }}>
+                  <Card key={card.tempId} className={`p-4 border-l-4 ${cardErrors.length > 0 ? "ring-1 ring-red-300" : ""}`} style={{ borderLeftColor: card.colorHex }}>
+                    {cardErrors.length > 0 && (
+                      <ul className="mb-3 p-2 bg-red-50 border border-red-200 rounded text-xs text-red-700 space-y-0.5">
+                        {cardErrors.map((msg) => <li key={msg}>• {msg}</li>)}
+                      </ul>
+                    )}
 
                     {/* Header */}
                     <div className="flex items-center justify-between mb-4">
