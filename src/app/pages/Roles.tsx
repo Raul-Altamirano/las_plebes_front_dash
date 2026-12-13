@@ -19,6 +19,10 @@ import { toast } from 'sonner';
 
 type FormMode = 'create' | 'edit';
 
+// Permisos que no te puedes quitar a ti mismo (te quedarías sin poder editar roles):
+// role:manage lo pide el dash; roles:read y roles:update los pide el backend.
+const SELF_LOCKED: string[] = ['role:manage', 'roles:read', 'roles:update'];
+
 interface RoleFormData {
   name: string;
   description: string;
@@ -43,6 +47,11 @@ export function Roles() {
   });
 
   const canManageRoles = hasPermission('role:manage');
+  const editingRole = editingRoleId ? getRoleById(editingRoleId) : undefined;
+  const editingIsSystem = !!editingRole?.isSystem;
+  const editingOwnRole = !!editingRole && editingRole.id === currentUser?.roleId;
+  // Los de SELF_LOCKED que tu propio rol ya tiene: no se pueden desmarcar
+  const lockedForMe = editingOwnRole ? SELF_LOCKED.filter((p) => editingRole!.permissions.includes(p as Permission)) : [];
 
   const handleOpenCreate = () => {
     if (!canManageRoles) {
@@ -64,10 +73,7 @@ export function Roles() {
       toast.error('No tienes permiso para editar roles');
       return;
     }
-    if (role.isSystem) {
-      toast.error('No puedes editar un rol del sistema');
-      return;
-    }
+    // Los roles del sistema se pueden editar (permisos y descripción), pero no renombrar.
     setFormMode('edit');
     setEditingRoleId(role.id);
     setFormData({
@@ -173,8 +179,8 @@ export function Roles() {
       return;
     }
 
-    // Verificar que el nombre no esté en uso
-    if (!isNameAvailable(formData.name.trim(), editingRoleId || undefined)) {
+    // Verificar que el nombre no esté en uso (los del sistema no cambian de nombre)
+    if (!editingIsSystem && !isNameAvailable(formData.name.trim(), editingRoleId || undefined)) {
       toast.error('Este nombre ya está en uso');
       return;
     }
@@ -223,8 +229,9 @@ export function Roles() {
         });
       }
 
+      // Rol del sistema: el backend no acepta que se mande el nombre
       updateRole(editingRoleId, {
-        name: formData.name.trim(),
+        ...(oldRole.isSystem ? {} : { name: formData.name.trim() }),
         description: formData.description.trim(),
         permissions: formData.permissions,
       });
@@ -245,7 +252,11 @@ export function Roles() {
         },
       });
 
-      toast.success(`Rol ${formData.name} actualizado exitosamente`);
+      toast.success(
+        oldRole.id === currentUser?.roleId
+          ? `Rol ${formData.name} actualizado. Cierra sesión y vuelve a entrar para que tus permisos cambien.`
+          : `Rol ${formData.name} actualizado exitosamente`,
+      );
     }
 
     setIsFormOpen(false);
@@ -305,7 +316,6 @@ export function Roles() {
           label: 'Editar',
           icon: Edit,
           onClick: (role: SystemRole) => handleOpenEdit(role),
-          hidden: (role: SystemRole) => role.isSystem,
         },
         {
           label: 'Duplicar',
@@ -387,8 +397,13 @@ export function Roles() {
                   onChange={(e) => setFormData({ ...formData, name: e.target.value })}
                   placeholder="Ej: VENDEDOR, GERENTE"
                   required
+                  disabled={formMode === 'edit' && editingIsSystem}
                 />
-                <p className="text-xs text-gray-500">Usa MAYÚSCULAS y guiones bajos</p>
+                <p className="text-xs text-gray-500">
+                  {formMode === 'edit' && editingIsSystem
+                    ? 'Rol del sistema: no se puede renombrar, pero sí cambiar sus permisos.'
+                    : 'Usa MAYÚSCULAS y guiones bajos'}
+                </p>
               </div>
 
               <div className="space-y-2">
@@ -404,9 +419,19 @@ export function Roles() {
 
             <div className="space-y-2">
               <Label>Permisos *</Label>
+              {lockedForMe.length > 0 && (
+                <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded px-2 py-1">
+                  Es tu propio rol: no puedes quitarte los permisos para gestionar roles, para no quedarte sin acceso.
+                </p>
+              )}
               <PermissionsMatrix
                 selectedPermissions={formData.permissions}
-                onChange={(permissions) => setFormData({ ...formData, permissions })}
+                onChange={(permissions) => {
+                  // Si es tu propio rol, los permisos para gestionar roles se quedan
+                  const missing = lockedForMe.filter((p) => !permissions.includes(p as Permission));
+                  if (missing.length > 0) toast.error('No puedes quitarte los permisos para gestionar roles');
+                  setFormData({ ...formData, permissions: [...permissions, ...(missing as Permission[])] });
+                }}
               />
             </div>
 
