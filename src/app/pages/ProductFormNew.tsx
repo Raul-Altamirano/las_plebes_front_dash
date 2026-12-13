@@ -153,6 +153,14 @@ export function ProductForm() {
   });
 
   const [errors, setErrors] = useState<Record<string, string>>({});
+  // Fotos elegidas por color, incluidas las que todavía no se suben a R2
+  const [selectedImageCounts, setSelectedImageCounts] = useState<Record<string, number>>({});
+  const handleImageCountChange = (cardId: string, count: number) => {
+    setSelectedImageCounts((prev) =>
+      (prev[cardId] ?? 0) === count ? prev : { ...prev, [cardId]: count },
+    );
+  };
+  const selectedImagesTotal = Object.values(selectedImageCounts).reduce((a, n) => a + n, 0);
   const [warnings, setWarnings] = useState<Record<string, string>>({});
 
   // Producto original (para detectar cambios y audit)
@@ -218,7 +226,7 @@ export function ProductForm() {
     setIsDirty(true);
   };
 
-  const validateForm = (targetStatus: ProductStatus): boolean => {
+  const validateForm = (targetStatus: ProductStatus): string[] => {
     const productToValidate = { ...formData, status: targetStatus };
 
     const validation =
@@ -226,9 +234,15 @@ export function ProductForm() {
         ? validateProductDraft(productToValidate, products, id)
         : validateProductActive(productToValidate, products, id);
 
+    // Las fotos elegidas del equipo cuentan aunque todavía no estén subidas:
+    // se suben justo después de validar.
+    const validationErrors = validation.errors.filter(
+      (err) => !(err.field === "images" && selectedImagesTotal > 0),
+    );
+
     // Convert validation errors to record
     const errorRecord: Record<string, string> = {};
-    validation.errors.forEach((err) => {
+    validationErrors.forEach((err) => {
       errorRecord[err.field] = err.message;
     });
 
@@ -243,7 +257,7 @@ export function ProductForm() {
     console.log("[validateForm] formData.hasVariants:", formData.hasVariants); // ← agrega
     console.log("[validateForm] errors:", errorRecord); // ← agrega
 
-    return validation.isValid;
+    return validationErrors.map((err) => err.message);
   };
 
   const handleSubmit = async (saveAsDraft: boolean = false) => {
@@ -258,8 +272,15 @@ export function ProductForm() {
       return;
     }
 
-    if (!validateForm(targetStatus)) {
-      showToast("error", "Por favor corrige los errores antes de guardar");
+    const validationMessages = validateForm(targetStatus);
+    if (validationMessages.length > 0) {
+      // Mostrar el motivo real (antes solo decía "corrige los errores")
+      showToast(
+        "error",
+        validationMessages.length === 1
+          ? validationMessages[0]
+          : `${validationMessages[0]} (y ${validationMessages.length - 1} más)`,
+      );
       return;
     }
 
@@ -1245,11 +1266,12 @@ export function ProductForm() {
               categoryId={formData.categoryId ?? undefined}
               productImages={displayImages}
               onVariantUploadRef={handleVariantUploadRef}
+              onImageCountChange={handleImageCountChange}
               hasVariants={formData.hasVariants || false}
               onToggleVariants={(enabled) =>
                 handleChange("hasVariants", enabled)
               }
-              error={errors.variants}
+              error={errors.variants ?? errors.images}
               variantErrors={errors} // ← agrega esto
             />
           </div>

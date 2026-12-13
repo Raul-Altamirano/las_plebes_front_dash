@@ -15,6 +15,7 @@ interface VariantImagePickerProps {
   categoryId?: string; // ← para armar path en R2
   sku?: string; // ← SKU padre del producto
   variantSku?: string; // ← agregar
+  onSelectedCountChange?: (variantId: string, count: number) => void;
 }
 
 export function VariantImagePicker({
@@ -26,6 +27,7 @@ export function VariantImagePicker({
   categoryId,
   sku,
   variantSku,
+  onSelectedCountChange,
 }: VariantImagePickerProps) {
   const [isExpanded, setIsExpanded] = useState(false);
   const uploadRef = useRef<(() => Promise<ProductImage[] | null>) | null>(null);
@@ -110,8 +112,9 @@ export function VariantImagePicker({
         </div>
       </button>
 
-      {isExpanded && (
-        <div className="p-4 bg-white border-t border-gray-200">
+      {/* Siempre montado (solo se oculta): si se desmontara al plegar, se perderían las fotos elegidas sin subir */}
+      {(
+        <div className={`p-4 bg-white border-t border-gray-200 ${isExpanded ? "" : "hidden"}`}>
           <div className="flex items-center gap-2 mb-4">
             <button
               type="button"
@@ -144,6 +147,7 @@ export function VariantImagePicker({
             sku={sku} // ← SKU padre viaja al Lambda
             variantSku={variantSku ?? variant.sku} // ← SKU de la variante
             uploadRef={uploadRef}
+            onSelectedCountChange={(count) => onSelectedCountChange?.(variant.id, count)}
           />
 
           {!hasOwnImages && productImages.length > 0 && (
