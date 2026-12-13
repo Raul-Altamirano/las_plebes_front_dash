@@ -63,6 +63,10 @@ import { Payments } from "./app/pages/Payments";
 
 import { ColorsProvider } from "./app/store/ColorsContext";
 import { CatalogsProvider } from "./app/store/CatalogsContext";
+import { PlanningProvider } from "./app/store/PlanningContext";
+import PlanningPage from "./app/pages/PlanningPage";
+import PlanningRequestForm from "./app/pages/PlanningRequestForm";
+import PlanningRequestDetail from "./app/pages/PlanningRequestDetail";
 import CatalogsPage from "./app/pages/CatalogsPage";
 import CatalogDetailPage from "./app/pages/CatalogDetailPage";
 import ColorsPage from "./app/pages/ColorsPage"; // ← AGREGADO
@@ -150,6 +154,12 @@ function AppLayout() {
                   </RequirePermission>
                 }
               />
+
+              {/* ── PLANEACIÓN (encargos) ── */}
+              <Route path="/planning" element={<RequirePermission permission="planning:read"><PlanningPage /></RequirePermission>} />
+              <Route path="/planning/requests/new" element={<RequirePermission permission="planning:manage"><PlanningRequestForm /></RequirePermission>} />
+              <Route path="/planning/requests/:id" element={<RequirePermission permission="planning:read"><PlanningRequestDetail /></RequirePermission>} />
+              <Route path="/planning/requests/:id/edit" element={<RequirePermission permission="planning:manage"><PlanningRequestForm /></RequirePermission>} />
 
               {/* ── CATÁLOGOS (tallas, proveedores, características) ── */}
               <Route
@@ -382,6 +392,7 @@ function App() {
                                     <CustomersProvider>
                                       <CoverageProvider>
                                         <OrdersProvider>
+                                        <PlanningProvider>
                                           <RMAProvider>
                                             <MarketplacesProvider>
                                               <InboxProvider>
@@ -393,6 +404,7 @@ function App() {
                                               </InboxProvider>
                                             </MarketplacesProvider>
                                           </RMAProvider>
+                                        </PlanningProvider>
                                         </OrdersProvider>
                                       </CoverageProvider>
                                     </CustomersProvider>

@@ -13,6 +13,8 @@ export type Permission =
   | 'category:archive'
   | 'category:manage'  // Crear/editar/borrar colores
   | 'catalog:manage'   // Catálogos: tallas, proveedores, características
+  | 'planning:read'    // Planeación: ver encargos
+  | 'planning:manage'  // Planeación: crear y cambiar encargos
   | 'promo:read'
   | 'promo:create'
   | 'promo:update'

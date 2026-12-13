@@ -14,6 +14,8 @@ import {
   RefreshCw,
   MapPin,
   X,
+  ClipboardList,
+  Layers,
   LogOut
 } from 'lucide-react';
 import { useAuth } from '../store/AuthContext';
@@ -29,9 +31,11 @@ const menuItems = [
   { path: '/dashboard', label: 'Dashboard', icon: LayoutDashboard, disabled: false, permission: undefined },
   { path: '/products', label: 'Productos', icon: Package, disabled: false, permission: 'product:read' as const },
   { path: '/categories', label: 'Categorías', icon: Tags, disabled: false, permission: 'category:read' as const },
+  { path: '/catalogs', label: 'Catálogos', icon: Layers, disabled: false, permission: 'category:read' as const },
   { path: '/promotions', label: 'Promociones', icon: Percent, disabled: false, permission: 'promo:read' as const },
   { path: '/coupons', label: 'Cupones', icon: Ticket, disabled: false, permission: 'coupon:read' as const },
   { path: '/orders', label: 'Pedidos', icon: ShoppingCart, disabled: false, permission: 'order:read' as const },
+  { path: '/planning', label: 'Planeación', icon: ClipboardList, disabled: false, permission: 'planning:read' as const },
   { path: '/rma', label: 'Cambios/Devoluciones', icon: RefreshCw, disabled: false, permission: 'rma:read' as const },
   { path: '/coverage', label: 'Cobertura', icon: MapPin, disabled: false, permission: 'coverage:read' as const },
   { path: '/customers', label: 'Clientes', icon: UserCircle, disabled: false, permission: 'customer:read' as const },

@@ -17,6 +17,7 @@ import {
   StickyNote,
   CreditCard,
   Layers,
+  ClipboardList,
 } from 'lucide-react';
 import { useAuth } from '../store/AuthContext';
 import logo from '../../assets/logo_las_plabes.jpg';
@@ -29,6 +30,7 @@ const menuItems = [
   { path: '/catalogs',     label: 'Catálogos',           icon: Layers,          permission: 'category:read' as const },
   { path: '/coupons',      label: 'Cupones',             icon: Ticket,          permission: 'coupon:read'   as const },
   { path: '/orders',       label: 'Pedidos',             icon: ShoppingCart,    permission: 'order:read'    as const },
+  { path: '/planning',     label: 'Planeación',          icon: ClipboardList,   permission: 'planning:read' as const },
   { path: '/rma',          label: 'Cambios/Devoluciones',icon: RefreshCw,       permission: 'rma:read'      as const },
   { path: '/notes',        label: 'Notas',               icon: StickyNote,      permission: 'notes:read'    as const },
   { path: '/marketplaces', label: 'Marketplaces',        icon: Share2,          permission: 'meta:read'     as const },
