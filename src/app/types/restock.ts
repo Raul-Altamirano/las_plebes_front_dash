@@ -167,3 +167,87 @@ export function whatsAppLink(phone: string | null | undefined, text: string): st
   const full = digits.length === 10 ? `52${digits}` : digits;
   return `https://wa.me/${full}?text=${encodeURIComponent(text)}`;
 }
+
+// ── La Caja (GET /restock/cart) ───────────────────────────────────────────────
+export interface CartRequestRef { requestId: string; folio: string; customerName: string | null; quantity: number }
+
+export interface CartLine {
+  lineId: string;
+  variantId: string | null;
+  sku: string | null;
+  size: string | null;
+  colorName: string | null;
+  colorHex: string | null;
+  thumbUrl: string | null;
+  quantity: number;
+  unitCost: number | null;
+  /** Parte de la línea que es de encargos (los más viejos primero) */
+  requestQty: number;
+  /** Lo demás: para la tienda */
+  restockQty: number;
+  requests: CartRequestRef[];
+}
+
+/** Una bota/artículo dentro del pedido de un proveedor */
+export interface CartItem {
+  key: string;
+  kind: "catalog" | "manual";
+  productId: string | null;
+  productName: string | null;
+  productSku: string | null;
+  thumbUrl: string | null;
+  quantity: number;
+  requestQty: number;
+  restockQty: number;
+  lines: CartLine[];
+}
+
+/** Encargo pendiente que todavía no está en ningún pedido */
+export interface CartPending {
+  requestId: string;
+  folio: string;
+  customerName: string | null;
+  note: string | null;
+  quantity: number;
+  productId: string;
+  variantId: string | null;
+  productName: string;
+  productSku: string | null;
+  size: string | null;
+  colorName: string | null;
+  colorHex: string | null;
+  thumbUrl: string | null;
+  stock: number | null;
+  /** false: la talla/color que pidió no existe en el producto */
+  canAdd: boolean;
+  reason: string | null;
+}
+
+/** Encargo de un modelo que no está en el catálogo (o cuyo producto se borró) */
+export interface CartUnlinked {
+  requestId: string;
+  folio: string;
+  customerName: string | null;
+  quantity: number;
+  description: string | null;
+  size: string | null;
+  color: string | null;
+  reason: "NOT_IN_CATALOG" | "PRODUCT_DELETED";
+}
+
+export interface CartTotals { pieces: number; requestPieces: number; restockPieces: number; pendingPieces: number; cost: number }
+
+export interface CartBlock {
+  supplier: { id: string; name: string; phone?: string | null; contactName?: string | null } | null;
+  draft: PurchaseOrder | null;
+  items: CartItem[];
+  pending: CartPending[];
+  totals: CartTotals;
+}
+
+export interface Cart {
+  blocks: CartBlock[];
+  noSupplier: CartPending[];
+  unlinked: CartUnlinked[];
+  totals: CartTotals & { unlinkedPieces: number; suppliers: number };
+}

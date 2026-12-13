@@ -1,6 +1,6 @@
 // src/app/services/restockApi.ts — Planeación · Resurtido (gateway del dash, lambda de pedidos)
 import { createApiClient } from "../../api/http";
-import type { PaymentMethod, POLineInput, POStatus, PurchaseOrder, ReceiptUpload, RestockRow } from "../types/restock";
+import type { Cart, PaymentMethod, POLineInput, POStatus, PurchaseOrder, ReceiptUpload, RestockRow } from "../types/restock";
 
 const BASE_URL =
   (import.meta.env.VITE_ORDERS_API_BASE_URL as string | undefined) ??
@@ -128,4 +128,23 @@ export async function openReceipt(id: string, paymentId: string) {
     win?.close();
     throw e;
   }
+}
+
+// ── La Caja y el PDF para proveedores ─────────────────────────────────────────
+export async function getCart() {
+  return unwrap<Cart>(await apiFetch(`/api/v1/planning/restock/cart`, { label: "restock.cart" }));
+}
+
+/** PDF para el proveedor (sin costos ni marcas). Regresa un Blob listo para ver o descargar. */
+export async function getPurchaseOrderPdf(id: string) {
+  const r = unwrap<{ name: string; contentType: string; dataBase64: string }>(await apiFetch(`${PO}/${id}/pdf`, { label: "po.pdf" }));
+  const bytes = Uint8Array.from(atob(r.dataBase64), (c) => c.charCodeAt(0));
+  return { name: r.name, blob: new Blob([bytes], { type: "application/pdf" }) };
+}
+
+export function downloadBlob(blob: Blob, name: string) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 30_000);
 }
