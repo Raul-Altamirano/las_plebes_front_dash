@@ -84,7 +84,7 @@ export function ProductForm() {
 
   // ─── Colores del catálogo ──────────────────────────────────────────────────
   const { colors } = useColors();
-  const { ensureLoaded: ensureCategories } = useCategories();
+  const { ensureLoaded: ensureCategories, status: categoriesStatus, refresh: refreshCategories } = useCategories();
   const { ensureLoaded: ensureColors } = useColors();
   useEnsureLoaded(ensureCategories, ensureColors);
 
@@ -1000,13 +1000,22 @@ export function ProductForm() {
                     : "border-gray-300"
                 }`}
               >
-                <option value="">— Selecciona una subcategoría —</option>
+                <option value="">
+                  {categories.length === 0 && categoriesStatus !== "success"
+                    ? categoriesStatus === "error" ? "— No se pudieron cargar las categorías —" : "Cargando categorías…"
+                    : "— Selecciona una subcategoría —"}
+                </option>
                 {subcategories.map((cat) => (
                   <option key={cat.id} value={cat.id}>
                     {cat.path || cat.name}
                   </option>
                 ))}
               </select>
+              {categories.length === 0 && categoriesStatus === "error" && (
+                <button type="button" onClick={() => void refreshCategories()} className="mt-1 text-sm text-red-700 underline">
+                  Reintentar cargar categorías
+                </button>
+              )}
               {errors.categoryId && (
                 <p className="mt-1 text-sm text-red-600 flex items-center gap-1">
                   <AlertCircle className="w-4 h-4" />

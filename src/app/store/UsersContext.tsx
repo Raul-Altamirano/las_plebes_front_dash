@@ -138,7 +138,7 @@ export function UsersProvider({ children }: { children: ReactNode }) {
   }, [isAuthenticated]);
 
   // Carga por sección: la pantalla que necesita estos datos llama ensureLoaded()
-  const ensureLoaded = useLoadOnce(refresh);
+  const ensureLoaded = useLoadOnce(refresh, state.status === "error");
 
   const getUserById = useCallback(
     (id: string) => state.users.find((u) => u.id === id),
