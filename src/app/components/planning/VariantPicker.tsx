@@ -3,10 +3,11 @@
 // que el producto tiene dados de alta (aunque estén en 0 de stock).
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router";
-import { Minus, Plus } from "lucide-react";
+import { Loader2, Minus, Plus, ShoppingBasket } from "lucide-react";
 import { Button } from "../ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../ui/dialog";
 import { ColorDot, Thumb } from "./Thumb";
+import { SupplierSelect, selectCls, useSuppliers } from "./CatalogPickers";
 import type { RestockRow } from "../../types/restock";
 
 const pares = (n: number) => `${n} ${n === 1 ? "par" : "pares"}`;
@@ -78,9 +79,9 @@ export function RestockProductCard({ rows, qty, canManage, onOpen }: {
         </div>
       </div>
       <div className="flex items-center gap-2 ml-auto">
-        {picked > 0 && <span className="text-sm font-medium text-blue-700 whitespace-nowrap">{pares(picked)}</span>}
+        {picked > 0 && <span className="text-sm font-medium text-blue-700 whitespace-nowrap" title="Elegidos, todavía no están en la Caja">{pares(picked)} por agregar</span>}
         <Button variant={picked > 0 ? "outline" : "default"} size="sm" onClick={onOpen} disabled={!canManage && picked === 0}>
-          {picked > 0 ? "Cambiar" : hasVariants ? "Elegir tallas" : "Elegir cantidad"}
+          {picked > 0 ? "Revisar" : hasVariants ? "Elegir tallas" : "Elegir cantidad"}
         </Button>
       </div>
     </div>
@@ -102,17 +103,23 @@ function Stepper({ value, onChange, disabled, label }: { value: number; onChange
   );
 }
 
-export function VariantPickerModal({ rows, qty, canManage, onChange, onClose, days }: {
+export function VariantPickerModal({ rows, qty, canManage, onChange, onClose, onAdd, days }: {
   rows: RestockRow[] | null; qty: Record<string, number>; canManage: boolean; days: number;
   onChange: (key: string, n: number) => void; onClose: () => void;
+  /** Guarda lo elegido en el pedido (borrador) del proveedor */
+  onAdd: (supplierId: string) => Promise<void>;
 }) {
   const colors = useMemo(() => (rows ? groupByColor(rows) : []), [rows]);
   const [colorSel, setColorSel] = useState<string | null>(null);
+  const [supplierId, setSupplierId] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
+  const suppliers = useSuppliers();
   // Al abrir: el primer color que ya lleve algo, si no el primero
   useEffect(() => {
     if (!rows) return;
     const withQty = colors.find((c) => c.rows.some((r) => (qty[r.key] ?? 0) > 0));
     setColorSel((withQty ?? colors[0])?.key ?? null);
+    setSupplierId(rows[0]?.supplierId ?? null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rows]);
 
@@ -189,8 +196,21 @@ export function VariantPickerModal({ rows, qty, canManage, onChange, onClose, da
             <button type="button" className="text-xs text-gray-500 underline" onClick={() => rows.forEach((r) => onChange(r.key, 0))}>Quitar todo</button>
           )}
           <span className="ml-auto text-sm text-gray-700">{total > 0 ? <>Llevas <b>{pares(total)}</b></> : "Nada elegido"}</span>
-          <Button onClick={onClose}>Listo</Button>
         </div>
+        {canManage && (
+          <div className="flex flex-wrap items-center gap-2 -mt-1">
+            {!first.supplierId && (
+              <SupplierSelect value={supplierId} onChange={setSupplierId} placeholder="Sin proveedor → elige…" className={`${selectCls} sm:w-56`} />
+            )}
+            <Button variant="outline" className="ml-auto" onClick={onClose} disabled={adding}>Cerrar</Button>
+            <Button disabled={adding || total === 0 || !supplierId}
+              onClick={async () => { if (!supplierId) return; setAdding(true); try { await onAdd(supplierId); } finally { setAdding(false); } }}>
+              {adding ? <Loader2 className="w-4 h-4 animate-spin" /> : <ShoppingBasket className="w-4 h-4" />}
+              Agregar al pedido de {first.supplierName ?? suppliers.find((x) => x.id === supplierId)?.name ?? "…"}
+            </Button>
+          </div>
+        )}
+        {!canManage && <div className="flex justify-end"><Button variant="outline" onClick={onClose}>Cerrar</Button></div>}
       </DialogContent>
     </Dialog>
   );
