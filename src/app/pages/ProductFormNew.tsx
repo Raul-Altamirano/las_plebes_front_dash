@@ -47,6 +47,7 @@ import type {
 import { Switch } from "../components/ui/switch";
 import { Label } from "../components/ui/label";
 import { useEnsureLoaded } from '../hooks/useEnsureLoaded';
+import { getNextSku } from "../../api/products";
 
 const haveVariantsChanged = (
   original: ProductVariant[] | undefined,
@@ -78,7 +79,7 @@ const haveVariantsChanged = (
 export function ProductForm() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { products, createProduct, updateProduct, getById } =
+  const { products, createProduct, updateProduct, getById, ensureLoaded: ensureProducts } =
     useProductsStore();
   const { categories, getById: getCategoryById } = useCategories();
 
@@ -122,17 +123,37 @@ export function ProductForm() {
   const activeCategories = categories.filter((c) => c.status === "ACTIVE");
   const subcategories = activeCategories.filter((c) => (c.level ?? 0) === 2);
 
-  // Form state
-  // Pre-cargar último SKU disponible (Opción A — desde context)
-  const lastSkuNumber = !isEdit
-    ? (products
-        .map((p) => parseInt(p.sku?.split("-")[1] || "0"))
-        .filter((n) => !isNaN(n))
-        .sort((a, b) => b - a)[0] ?? 0)
-    : 0;
-  const nextSku = !isEdit
-    ? `LP-${String(lastSkuNumber + 1).padStart(5, "0")}-01-01`
-    : "";
+  // ── SKU sugerido ──────────────────────────────────────────────────────────
+  // Lo calcula el backend (GET /products/next-sku) con el número más alto real,
+  // incluidos productos borrados. Si el servicio falla, se usa la lista cargada.
+  const localNextSku = () => {
+    const max = products
+      .map((p) => parseInt(p.sku?.split("-")[1] || "0"))
+      .filter((n) => !isNaN(n))
+      .reduce((a, n) => Math.max(a, n), 0);
+    return `LP-${String(max + 1).padStart(5, "0")}-01-01`;
+  };
+  const nextSku = "";
+  const skuTouched = useRef(false); // si la persona escribe su propio SKU, no se le cambia
+  const [skuLoading, setSkuLoading] = useState(!isEdit);
+  const fetchNextSku = async (): Promise<string | null> => {
+    try {
+      const { sku } = await getNextSku();
+      return sku || null;
+    } catch (err) {
+      console.warn("[nextSku] no se pudo pedir al backend, uso la lista local", err);
+      setSkuFallback(true);
+      ensureProducts(); // carga la lista (solo si no estaba) para calcular con ella
+      return products.length > 0 ? localNextSku() : null;
+    }
+  };
+  // Respaldo: si el servicio falló y la lista llega después, calcular con ella
+  const [skuFallback, setSkuFallback] = useState(false);
+  useEffect(() => {
+    if (isEdit || !skuFallback || skuTouched.current || products.length === 0) return;
+    setFormData((prev) => (prev.sku ? prev : { ...prev, sku: localNextSku() }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [skuFallback, products, isEdit]);
 
   // Form state
   const [formData, setFormData] = useState<Partial<Product>>({
@@ -153,6 +174,21 @@ export function ProductForm() {
   });
 
   const [errors, setErrors] = useState<Record<string, string>>({});
+
+  // Al abrir "Nuevo producto", pedir el siguiente SKU libre
+  useEffect(() => {
+    if (isEdit) return;
+    let cancelled = false;
+    fetchNextSku().then((sku) => {
+      if (cancelled) return;
+      if (sku && !skuTouched.current) {
+        setFormData((prev) => ({ ...prev, sku }));
+      }
+      setSkuLoading(false);
+    });
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isEdit]);
   // Fotos elegidas por color, incluidas las que todavía no se suben a R2
   const [selectedImageCounts, setSelectedImageCounts] = useState<Record<string, number>>({});
   const handleImageCountChange = (cardId: string, count: number) => {
@@ -527,7 +563,21 @@ export function ProductForm() {
       navigate("/products");
     } catch (error) {
       console.error("[handleSubmit] Error:", error);
-      showToast("error", "Error al guardar el producto");
+      const apiErr = error as { status?: number; message?: string };
+      // Otro producto se quedó con este SKU mientras llenabas: proponer el siguiente
+      if (!isEdit && apiErr?.status === 409 && /sku/i.test(apiErr.message ?? "")) {
+        const taken = formData.sku;
+        const next = await fetchNextSku();
+        if (next && next !== taken) {
+          skuTouched.current = false;
+          setFormData((prev) => ({ ...prev, sku: next }));
+          showToast("error", `El SKU ${taken} ya lo tiene otro producto. Te puse ${next}; dale Crear otra vez.`);
+        } else {
+          showToast("error", `El SKU ${taken} ya lo tiene otro producto. Escribe otro.`);
+        }
+      } else {
+        showToast("error", `Error al guardar el producto${apiErr?.message ? `: ${apiErr.message}` : ""}`);
+      }
     } finally {
       setIsLoading(false);
       setLoadingMessage("");
@@ -878,6 +928,7 @@ export function ProductForm() {
                       const val = e.target.value
                         .toUpperCase()
                         .replace(/[^A-Z0-9-]/g, "");
+                      skuTouched.current = true;
                       handleChange("sku", val);
                     }}
                     id="field-sku"
@@ -914,8 +965,9 @@ export function ProductForm() {
                 )}
               {!isEdit && (
                 <p className="mt-1 text-xs text-gray-500">
-                  Formato: {buildSkuPlaceholder()} — no podrás cambiarlo una vez
-                  tengas imágenes
+                  {skuLoading
+                    ? "Calculando el siguiente SKU libre…"
+                    : <>Formato: {buildSkuPlaceholder()} — no podrás cambiarlo una vez tengas imágenes</>}
                 </p>
               )}
             </div>
