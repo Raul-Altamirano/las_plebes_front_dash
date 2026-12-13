@@ -1,5 +1,4 @@
 import { apiFetch } from "./api/http";
-import { health } from "./api/identity";
 
 // imports
 import { NotesProvider } from "./app/store/NotesContext";
@@ -69,9 +68,6 @@ function AppLayout() {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const location = useLocation();
 
-  useEffect(() => {
-    health().then(console.log).catch(console.error);
-  }, []);
 
   const getPageTitle = (pathname: string) => {
     if (pathname === "/dashboard") return "Dashboard";
