@@ -72,7 +72,8 @@ interface RolesContextValue {
   getRoleById: (id: string) => SystemRole | undefined;
   getRoleByName: (name: string) => SystemRole | undefined;
   createRole: (data: Omit<SystemRole, "id" | "createdAt" | "updatedAt">) => SystemRole;
-  updateRole: (id: string, updates: Partial<Omit<SystemRole, "id" | "createdAt" | "isSystem">>) => void;
+  /** Guarda en el backend; true si se guardó. Si falla, muestra el motivo puntual y regresa false. */
+  updateRole: (id: string, updates: Partial<Omit<SystemRole, "id" | "createdAt" | "isSystem">>) => Promise<boolean>;
   deleteRole: (id: string) => boolean;
   duplicateRole: (id: string, newName: string) => SystemRole;
   isNameAvailable: (name: string, excludeId?: string) => boolean;
@@ -165,22 +166,21 @@ export function RolesProvider({ children }: { children: ReactNode }) {
   );
 
   const updateRole = useCallback(
-    (id: string, updates: Partial<Omit<SystemRole, "id" | "createdAt" | "isSystem">>) => {
+    async (id: string, updates: Partial<Omit<SystemRole, "id" | "createdAt" | "isSystem">>): Promise<boolean> => {
       const current = state.roles.find((r) => r.id === id);
-      if (!current) return;
-      dispatch({
-        type: "UPSERT",
-        payload: { ...current, ...updates, updatedAt: new Date().toISOString() } as SystemRole,
-      });
-      (async () => {
-        try {
-          await apiUpdateRole(id, updates as any);
-          await refresh();
-        } catch (e: any) {
-          toast.error(e?.message || "Error actualizando rol");
-          await refresh();
-        }
-      })();
+      if (!current) return false;
+      try {
+        await apiUpdateRole(id, updates as any);
+        dispatch({
+          type: "UPSERT",
+          payload: { ...current, ...updates, updatedAt: new Date().toISOString() } as SystemRole,
+        });
+        void refresh();
+        return true;
+      } catch (e: any) {
+        toast.error(`No se guardó el rol: ${e?.message || "error desconocido"}`);
+        return false;
+      }
     },
     [state.roles, refresh]
   );
