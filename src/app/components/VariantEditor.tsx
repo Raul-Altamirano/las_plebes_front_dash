@@ -53,6 +53,8 @@ interface VariantEditorProps {
   variantErrors?:    Record<string, string>;
   disableSku?:       boolean;
   onVariantUploadRef?: (variantId: string, ref: () => Promise<ProductImage[] | null>) => void;
+  /** Fotos elegidas por color (incluye las que aún no se suben) */
+  onImageCountChange?: (cardId: string, count: number) => void;
 }
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -101,6 +103,7 @@ export function VariantEditor({
   onStockChange,
   variantErrors     = {},
   onVariantUploadRef,
+  onImageCountChange,
 }: VariantEditorProps) {
   const { colors } = useColors();
 
@@ -459,6 +462,7 @@ const handleColorUploadRef = (repId: string, ref: () => Promise<ProductImage[] |
                         productImages={productImages}
                         onChange={handleColorImagesChange}
                         onUploadRef={handleColorUploadRef}
+                        onSelectedCountChange={onImageCountChange}
                         productId={productId}
                         categoryId={categoryId ?? undefined}
                         sku={productSku}

@@ -51,6 +51,8 @@ interface ImagePickerV2Props {
     (() => Promise<ProductImage[] | null>) | null
   >;
   variantSku?: string;
+  /** Cuántas fotos hay elegidas (ya subidas + elegidas del equipo sin subir). Al desmontarse avisa 0. */
+  onSelectedCountChange?: (count: number) => void;
 }
 
 const MAX_IMAGES = 6;
@@ -66,6 +68,7 @@ export function ImagePickerV2({
   sku,
   uploadRef,
   variantSku,
+  onSelectedCountChange,
 }: ImagePickerV2Props) {
   const { hasPermission } = useAuth();
   const { auditLog } = useAudit();
@@ -82,6 +85,14 @@ export function ImagePickerV2({
       setAllImages(images.map((img) => ({ ...img, _pending: false as const })));
     }
   }, [images]);
+
+  // Avisar al formulario cuántas fotos hay elegidas, aunque todavía no estén en R2
+  const countCallbackRef = useRef(onSelectedCountChange);
+  countCallbackRef.current = onSelectedCountChange;
+  useEffect(() => {
+    countCallbackRef.current?.(allImages.length);
+  }, [allImages.length]);
+  useEffect(() => () => countCallbackRef.current?.(0), []);
 
   const [uploadingIds, setUploadingIds] = useState<Set<string>>(new Set());
   const [isDragging, setIsDragging] = useState(false);
