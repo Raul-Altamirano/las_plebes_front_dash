@@ -62,6 +62,7 @@ import { PaymentsProvider } from "./app/store/PaymentsContext";
 import { Payments } from "./app/pages/Payments";
 
 import { ColorsProvider } from "./app/store/ColorsContext";
+import { Toaster as SonnerToaster } from "./app/components/ui/sonner";
 import { CatalogsProvider } from "./app/store/CatalogsContext";
 import { PlanningProvider } from "./app/store/PlanningContext";
 import PlanningPage from "./app/pages/PlanningPage";
@@ -362,6 +363,8 @@ function AppLayout() {
 function App() {
   return (
     <ErrorBoundary>
+      {/* Avisos de sonner (Roles, Usuarios, Auditoría, RMA los usan); antes no estaba montado y no se veían */}
+      <SonnerToaster richColors position="top-right" closeButton />
       <AppProvider>
         <AuthProvider>
           <ToastProvider>

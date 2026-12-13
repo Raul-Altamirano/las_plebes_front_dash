@@ -92,6 +92,18 @@ function bodyPreview(body: any) {
 }
 
 // ================== API Client Factory ==================
+/** Mensaje cuando el servidor no manda uno (p. ej. 502 de Vercel o un 429 de AWS) */
+export function friendlyStatusMessage(status: number): string {
+  if (status === 401) return "Tu sesión expiró o no es válida. Vuelve a iniciar sesión.";
+  if (status === 403) return "No tienes permiso para hacer esto.";
+  if (status === 404) return "No se encontró lo que buscas.";
+  if (status === 409) return "Hubo un conflicto con otro cambio. Recarga e intenta de nuevo.";
+  if (status === 429 || status === 503) return "El servidor está ocupado. Intenta de nuevo en unos segundos.";
+  if (status === 502 || status === 504) return `El servidor no respondió (${status}). Intenta de nuevo; si sigue, revisa los logs de la lambda.`;
+  if (status >= 500) return `Error del servidor (${status}).`;
+  return `La petición falló (${status}).`;
+}
+
 export function createApiClient(rawBase: string) {
   const BASE = rawBase.replace(/\/$/, "");
 
@@ -148,13 +160,22 @@ export function createApiClient(rawBase: string) {
     }
 
     if (!res.ok) {
+      // Formato estándar: { ok:false, error:{ code, message, details } } (identity)
+      // Otras lambdas: { status:'error', message } o { message }. Si no hay mensaje, uno por estado.
+      const body = data && typeof data === "object" ? data : null;
+      const inner = body && body.error && typeof body.error === "object" ? body.error : body;
+      const message =
+        (inner && typeof inner.message === "string" && inner.message) ||
+        (body && typeof body.error === "string" && body.error) ||
+        friendlyStatusMessage(res.status);
       const err: ApiError = {
         status: res.status,
-        code: data?.code,
-        message: data?.message || "Request failed",
-        details: data?.details,
+        code: inner?.code ?? body?.code,
+        message,
+        details: inner?.details ?? body?.details,
         _req: { method, url, path, tenant: tenantId, hasAuth: auth, requestId },
       };
+      console.warn(`API ✗ ${res.status} ${method} ${path}${opts.label ? ` [${opts.label}]` : ""}: ${message}`, err.details ?? "");
       throw err;
     }
 

@@ -171,7 +171,9 @@ export function Roles() {
     setDeleteConfirm(null);
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const [saving, setSaving] = useState(false);
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
     if (!formData.name.trim()) {
@@ -230,11 +232,15 @@ export function Roles() {
       }
 
       // Rol del sistema: el backend no acepta que se mande el nombre
-      updateRole(editingRoleId, {
+      setSaving(true);
+      const ok = await updateRole(editingRoleId, {
         ...(oldRole.isSystem ? {} : { name: formData.name.trim() }),
         description: formData.description.trim(),
         permissions: formData.permissions,
       });
+      setSaving(false);
+      // Si falló, el motivo ya salió en el aviso y el formulario se queda abierto
+      if (!ok) return;
 
       auditLog({
         action: 'ROLE_UPDATED',
@@ -439,8 +445,8 @@ export function Roles() {
               <Button type="button" variant="outline" className="flex-1" onClick={() => setIsFormOpen(false)}>
                 Cancelar
               </Button>
-              <Button type="submit" className="flex-1">
-                {formMode === 'create' ? 'Crear Rol' : 'Guardar Cambios'}
+              <Button type="submit" className="flex-1" disabled={saving}>
+                {saving ? 'Guardando…' : formMode === 'create' ? 'Crear Rol' : 'Guardar Cambios'}
               </Button>
             </div>
           </form>
