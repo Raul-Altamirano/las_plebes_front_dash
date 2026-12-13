@@ -91,6 +91,7 @@ interface ProductsContextValue {
   refresh: () => Promise<void>;
   ensureLoaded: () => void;
   createProduct: (payload: CreateProductPayload) => Promise<void>;
+  cloneProduct: (id: string, body: productsApi.CloneProductBody) => Promise<productsApi.CloneProductResult>;
   updateProduct: (id: string, payload: UpdateProductPayload) => Promise<void>;
   deleteProduct: (id: string) => Promise<void>;
   publishProduct: (id: string) => Promise<void>;
@@ -138,6 +139,16 @@ const createProduct = useCallback(
     writeCache([created, ...state.products]);
   },
   [state.products, audit]
+);
+
+const cloneProduct = useCallback(
+  async (id: string, body: productsApi.CloneProductBody) => {
+    const result = await productsApi.cloneProduct(id, body);
+    dispatch({ type: "UPSERT", payload: result.product });
+    writeCache([result.product, ...state.products]);
+    return result;
+  },
+  [state.products]
 );
 
 const updateProduct = useCallback(
@@ -247,6 +258,7 @@ const bulkUpdateStatus = useCallback(
         refresh,
         ensureLoaded,
         createProduct,
+        cloneProduct,
         updateProduct,
         deleteProduct,
         publishProduct,
@@ -275,6 +287,7 @@ export function useProductsStore() {
         refresh: async () => {},
         ensureLoaded: () => {},
         createProduct: async () => {},
+        cloneProduct: async () => { throw new Error("ProductsProvider no montado"); },
         updateProduct: async () => {},
         deleteProduct: async () => {},
         publishProduct: async () => {},

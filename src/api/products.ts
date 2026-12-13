@@ -55,6 +55,23 @@ export async function getNextSku() {
   return data as { sku: string; number: number; prefix: string };
 }
 
+export type CloneProductBody = { sku?: string; name?: string; withImages?: boolean };
+export type CloneProductResult = {
+  product: Product;
+  sourceId: string;
+  photos: { copied: number; failed: number; skipped: number };
+};
+
+/** Clona un producto en el backend (borrador, stock 0, SKU nuevo, fotos copiadas si se pide). */
+export async function cloneProduct(id: string, body: CloneProductBody) {
+  const res = await apiFetch<{ data?: CloneProductResult }>(`${BASE}/${id}/clone`, {
+    method: "POST",
+    label: "products.clone",
+    body: JSON.stringify(body),
+  });
+  return ((res as any)?.data ?? res) as CloneProductResult;
+}
+
 export async function createProduct(payload: CreateProductPayload) {
   return apiFetch<{ id: string }>(BASE, {
     method: "POST",

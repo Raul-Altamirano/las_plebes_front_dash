@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { Link } from 'react-router';
 import { 
   CheckCircle, 
   XCircle, 
@@ -26,6 +26,7 @@ import { Badge } from './Badge';
 import { PriceWithDiscount } from './PriceWithDiscount';
 import { EmptyState } from './EmptyState';
 import { ConfirmDialog } from './ConfirmDialog';
+import { CloneProductDialog } from './CloneProductDialog';
 
 interface DataTableProps {
   products: Product[];
@@ -35,9 +36,8 @@ interface DataTableProps {
 }
 
 export function DataTable({ products, onClearFilters, selectedIds, onSelectionChange }: DataTableProps) {
-  const navigate = useNavigate();
   const { hasPermission } = useAuth();
-  const { archiveProduct, restoreProduct, createProduct, getById } = useProductsStore();
+  const { archiveProduct, restoreProduct, getById } = useProductsStore();
   const { getById: getCategoryById } = useCategories();
   const { auditLog } = useAudit();
   const { showToast } = useToast();
@@ -121,38 +121,9 @@ export function DataTable({ products, onClearFilters, selectedIds, onSelectionCh
     showToast('success', 'Producto restaurado correctamente');
   };
 
-  // Duplicar producto
-  const handleDuplicate = (product: Product) => {
-  // Clonar sin imágenes — SKU limpio para que el usuario lo corrija
-  const { images, variants, ...rest } = product;
-  const newProduct: Product = {
-    ...rest,
-    id: `product-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
-    name: `${product.name} (Copia)`,
-    sku: `${product.sku?.split('-').slice(0, 2).join('-')}-00-00`, // hereda MARCA-NUMERO, size/version en 00
-    status: 'DRAFT',
-    stock: 0,
-    images: [],  // ← sin imágenes
-    isArchived: false,
-    updatedAt: new Date().toISOString(),
-    variants: (variants ?? []).map(v => ({
-      ...v,
-      id: Math.random().toString(36).substring(7),
-      images: [],  // ← sin imágenes de variante
-      stock: 0,
-    })),
-  };
-
-  createProduct(newProduct);
-  auditLog({
-    action: 'PRODUCT_CLONED',
-    entity: { type: 'product', id: newProduct.id, label: newProduct.name },
-    metadata: { sourceProductId: product.id, sourceProductName: product.name },
-  });
-
-  showToast('success', 'Producto duplicado sin imágenes — agrega las tuyas');
-  navigate(`/products/${newProduct.id}/edit`);
-};
+  // Clonar producto: abre el diálogo (el backend crea la copia con SKU nuevo y fotos propias)
+  const [cloneSource, setCloneSource] = useState<Product | null>(null);
+  const handleDuplicate = (product: Product) => setCloneSource(product);
 
   // Helper para obtener nombre de categoría
   const getCategoryName = (categoryId: string | null) => {
@@ -430,6 +401,7 @@ const primaryImage = (product.images ?? []).find(img => img.isPrimary) || (produ
         onConfirm={confirmDialog.onConfirm}
         onCancel={() => setConfirmDialog(prev => ({ ...prev, isOpen: false }))}
       />
+      <CloneProductDialog product={cloneSource} onClose={() => setCloneSource(null)} />
     </>
   );
 }
