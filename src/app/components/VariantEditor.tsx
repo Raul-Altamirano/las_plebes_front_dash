@@ -83,10 +83,14 @@ interface VariantEditorProps {
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
+/** Marca del SKU cuando el color no tiene número: el formulario no deja guardar así. */
+export const NO_COLOR_NUMBER = "SN";
+
 function buildVariantSkuFromColor(parentSku: string, size: string, colorNumber: string, code?: string): string {
   const base     = getSkuBase(parentSku);
   const sizeCode = code || sizeToSkuCode(size);
-  const colNum   = String(colorNumber).padStart(2, "0");
+  // Antes un color sin número caía en "01" y varios colores terminaban con el mismo SKU
+  const colNum   = colorNumber ? String(colorNumber).padStart(2, "0") : NO_COLOR_NUMBER;
   return `${base}-${sizeCode}-${colNum}`;
 }
 
@@ -198,7 +202,7 @@ export function VariantEditor({
           colorId:       v.colorId,
           colorName:     v.color    || colorDoc?.name || "",
           colorHex:      v.colorHex || colorDoc?.hex  || "",
-          colorNumber:   (colorDoc as any)?.colorNumber ?? "01",
+          colorNumber:   (colorDoc as any)?.colorNumber ?? "",
           selectedSizes: [],
           stockMode:     "per-size",
           uniformStock:  0,
@@ -266,7 +270,7 @@ export function VariantEditor({
       colorId:       color.id,
       colorName:     color.name,
       colorHex:      color.hex,
-      colorNumber:   (color as any).colorNumber ?? "01",
+      colorNumber:   (color as any).colorNumber ?? "",
       selectedSizes: [...sizes],
       stockMode:     "uniform",
       uniformStock:  0,
@@ -504,8 +508,14 @@ const handleColorUploadRef = (repId: string, ref: () => Promise<ProductImage[] |
                       <div className="flex items-center gap-2">
                         <div className="w-5 h-5 rounded-full border border-gray-300" style={{ backgroundColor: card.colorHex }} />
                         <span className="font-medium text-gray-900">{card.colorName}</span>
-                        <span className="text-xs text-gray-400 bg-gray-100 px-2 py-0.5 rounded">#{card.colorNumber}</span>
-                        <span className="text-xs text-gray-400">SKU: {getSkuBase(productSku)}-…-{card.colorNumber}</span>
+                        {card.colorNumber ? (
+                          <>
+                            <span className="text-xs text-gray-400 bg-gray-100 px-2 py-0.5 rounded">#{card.colorNumber}</span>
+                            <span className="text-xs text-gray-400">SKU: {getSkuBase(productSku)}-…-{card.colorNumber}</span>
+                          </>
+                        ) : (
+                          <span className="text-xs text-amber-800 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded" title="Hay que correr el arreglo de números de color">Sin número de color</span>
+                        )}
                       </div>
                       <Button type="button" variant="ghost" size="sm" onClick={() => removeColorCard(card.tempId)}
                         disabled={disabled} className="text-red-500 hover:text-red-600 hover:bg-red-50">

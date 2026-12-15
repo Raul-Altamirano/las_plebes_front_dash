@@ -240,7 +240,12 @@ const ColorCard = ({ color, onEdit, onDelete, confirmDeleteId, onConfirmDelete, 
         ) : (
           <>
             <p className="text-sm font-semibold text-gray-800 truncate">{color.name}</p>
-            <p className="text-xs text-gray-400 font-mono mt-0.5">{color.slug}</p>
+            <p className="text-xs text-gray-400 font-mono mt-0.5 flex items-center gap-2">
+              <span className="truncate">{color.slug}</span>
+              {color.colorNumber
+                ? <span className="shrink-0 px-1.5 rounded bg-gray-100 text-gray-600" title="Número del color en el SKU">#{color.colorNumber}</span>
+                : <span className="shrink-0 px-1.5 rounded bg-amber-50 text-amber-800 border border-amber-200" title="Falta correr el arreglo de números de color">sin número</span>}
+            </p>
           </>
         )}
       </div>
