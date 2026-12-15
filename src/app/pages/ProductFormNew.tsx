@@ -592,7 +592,7 @@ export function ProductForm() {
       console.error("[handleSubmit] Error:", error);
       const apiErr = error as { status?: number; message?: string };
       // Otro producto se quedó con este SKU mientras llenabas: proponer el siguiente
-      if (!isEdit && apiErr?.status === 409 && /sku/i.test(apiErr.message ?? "")) {
+      if (!isEdit && apiErr?.status === 409 && /sku/i.test(apiErr.message ?? "") && !/repetid/i.test(apiErr.message ?? "")) {
         const taken = formData.sku;
         const next = await fetchNextSku();
         if (next && next !== taken) {

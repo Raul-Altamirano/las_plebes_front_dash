@@ -48,6 +48,32 @@ export function validateProductDraft(
         message: "Debes agregar al menos una variante",
       });
     } else {
+      // Colores sin número (su SKU termina en -SN) y SKUs repetidos dentro del producto
+      const noNumber = new Set<string>();
+      const seenSku = new Map<string, string>();
+      (product.variants ?? []).forEach((variant, index) => {
+        const sku = (variant.sku ?? "").trim().toUpperCase();
+        if (sku.endsWith("-SN")) {
+          const color = variant.color?.trim() || `Variante ${index + 1}`;
+          if (!noNumber.has(color)) {
+            noNumber.add(color);
+            errors.push({
+              field: `variant-${index}-sku`,
+              message: `El color ${color} no tiene número de SKU todavía (falta correr el arreglo de números de color)`,
+            });
+          }
+          return;
+        }
+        if (sku && seenSku.has(sku)) {
+          errors.push({
+            field: `variant-${index}-sku`,
+            message: `${variantLabel(variant, index)}: el SKU ${sku} se repite con ${seenSku.get(sku)}`,
+          });
+        } else if (sku) {
+          seenSku.set(sku, variantLabel(variant, index));
+        }
+      });
+
       (product.variants ?? []).forEach((variant, index) => {
         // SKU requerido
         if (!variant.sku || variant.sku.trim() === "") {
