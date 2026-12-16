@@ -18,6 +18,7 @@ import {
   CreditCard,
   Layers,
   ClipboardList,
+  Store,
 } from 'lucide-react';
 import { useAuth } from '../store/AuthContext';
 import logo from '../../assets/logo_las_plabes.jpg';
@@ -27,6 +28,7 @@ const menuItems = [
   { path: '/products',     label: 'Productos',           icon: Package,         permission: 'product:read'  as const },
   { path: '/categories',   label: 'Categorías',          icon: Tags,            permission: 'category:read' as const },
   { path: '/promotions',   label: 'Promociones',         icon: Percent,         permission: 'promo:read'    as const },
+  { path: '/storefront',   label: 'Tienda',              icon: Store,           permission: 'promo:read'    as const },
   { path: '/catalogs',     label: 'Catálogos',           icon: Layers,          permission: 'category:read' as const },
   { path: '/coupons',      label: 'Cupones',             icon: Ticket,          permission: 'coupon:read'   as const },
   { path: '/orders',       label: 'Pedidos',             icon: ShoppingCart,    permission: 'order:read'    as const },
