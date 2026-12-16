@@ -1,5 +1,5 @@
 // Tienda → Home: qué secciones lleva el inicio de la tienda, en qué orden y con qué fotos.
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ArrowDown, ArrowUp, ChevronDown, Image as ImageIcon, LayoutTemplate, Monitor, ShoppingBag, Smartphone, SquareStack, Trash2 } from "lucide-react";
 import { useStorefront } from "../store/StorefrontContext";
 import { useAuth } from "../store/AuthContext";
@@ -47,6 +47,9 @@ export default function StorefrontHomePage() {
   const [problem, setProblem] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<null | "refresh" | "discard" | "publish" | { remove: string }>(null);
 
+  // El aviso de lo que falta se quita en cuanto cambias algo
+  useEffect(() => { if (dirty) setProblem(null); }, [blocks, dirty]);
+
   const change = (b: Block) => setBlocks((prev) => prev.map((x) => (x.id === b.id ? b : x)));
   const move = (i: number, d: -1 | 1) => setBlocks((prev) => { const n = [...prev]; [n[i], n[i + d]] = [n[i + d], n[i]]; return n; });
   const add = (b: Block) => {
@@ -87,7 +90,7 @@ export default function StorefrontHomePage() {
 
       {home && (
         <>
-          <div className="sticky top-0 z-20 -mx-4 sm:mx-0 px-4 py-3 bg-white border-y sm:border sm:rounded-lg border-gray-200 flex flex-wrap items-center gap-3">
+          <div className="sticky top-[76px] sm:top-[80px] z-20 -mx-4 sm:mx-0 px-4 py-3 bg-white border-y sm:border sm:rounded-lg border-gray-200 flex flex-wrap items-center gap-3">
             <div className="mr-auto min-w-0">
               <p className="text-sm font-medium text-gray-900 flex items-center gap-2">
                 <span className={`w-2 h-2 rounded-full shrink-0 ${dirty || home.hasChanges ? "bg-amber-500" : home.publishedAt ? "bg-emerald-500" : "bg-gray-300"}`} />{state}
