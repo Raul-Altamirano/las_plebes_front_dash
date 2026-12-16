@@ -1,6 +1,7 @@
-// Tienda → Home: qué secciones lleva el inicio de la tienda, en qué orden y con qué fotos.
+// Tienda: qué secciones lleva el home, en qué orden y con qué fotos, y los banners.
 import { useEffect, useState } from "react";
-import { ArrowDown, ArrowUp, ChevronDown, Image as ImageIcon, LayoutTemplate, Monitor, ShoppingBag, Smartphone, SquareStack, Trash2 } from "lucide-react";
+import { useSearchParams } from "react-router-dom";
+import { ArrowDown, ArrowUp, ChevronDown, Diamond, Image as ImageIcon, LayoutTemplate, ShoppingBag, SquareStack, Trash2 } from "lucide-react";
 import { useStorefront } from "../store/StorefrontContext";
 import { useAuth } from "../store/AuthContext";
 import { useToast } from "../store/ToastContext";
@@ -9,37 +10,40 @@ import { RefreshButton } from "../components/RefreshButton";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { Button } from "../components/ui/button";
 import { Switch } from "../components/ui/switch";
-import { BannerEditor, HeroEditor, ProductsEditor } from "../components/storefront/BlockEditors";
-import type { Device } from "../components/storefront/LayoutPreview";
-import { LAYOUTS, MAX_BLOCKS, SECTION_LABEL, newId, type Block } from "../types/storefront";
+import { HeroEditor, ProductsEditor } from "../components/storefront/BlockEditors";
+import { BannersTab, SpaceEditor, spaceInfo } from "../components/storefront/Banners";
+import { CollectionsEditor } from "../components/storefront/CollectionsEditor";
+import { DeviceToggle, type Device } from "../components/storefront/LayoutPreview";
+import { MAX_BLOCKS, SECTION_LABEL, newId, type Banner, type Block } from "../types/storefront";
 
-const ICON = { hero: SquareStack, banner: ImageIcon, products: ShoppingBag, section: LayoutTemplate } as const;
+const ICON = { hero: SquareStack, banner: ImageIcon, collections: Diamond, products: ShoppingBag, section: LayoutTemplate } as const;
 
 function blockName(b: Block) {
   if (b.type === "hero") return "Carrusel principal";
   if (b.type === "section") return SECTION_LABEL[b.key];
-  if (b.type === "banner") return b.title || "Banner";
+  if (b.type === "banner") return b.name || "Espacio de banner";
+  if (b.type === "collections") return b.title || "Colecciones";
   return b.title || "Fila de productos";
 }
 
-function blockInfo(b: Block) {
+function blockInfo(b: Block, banners: Banner[]) {
   if (b.type === "hero") return b.slots.length ? `${b.slots.length} fotos` : "Con las fotos que ya trae la tienda";
   if (b.type === "section") return "Sección fija de la tienda";
-  if (b.type === "banner") {
-    const missing = b.slots.filter((s) => !s).length;
-    const dates = b.startsAt || b.endsAt ? ` · ${b.startsAt ? `desde ${b.startsAt}` : ""}${b.startsAt && b.endsAt ? " " : ""}${b.endsAt ? `hasta ${b.endsAt}` : ""}` : "";
-    return `${LAYOUTS.find((l) => l.value === b.layout)!.label}${missing ? ` · ${missing === 1 ? "falta 1" : `faltan ${missing}`}` : ""}${dates}`;
-  }
+  if (b.type === "banner") return spaceInfo(b.id, banners);
+  if (b.type === "collections") return b.items.length ? b.items.map((i) => i.name || "Sin nombre").join(", ") : "Con las que ya trae la tienda";
   return b.items.length ? `${b.items.length} ${b.items.length === 1 ? "producto" : "productos"}` : b.id === "destacados" ? "Con los destacados que ya trae la tienda" : "Sin productos";
 }
 
 const dateTime = (d: string) => new Date(d).toLocaleString("es-MX", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 
 export default function StorefrontHomePage() {
-  const { home, blocks, dirty, status, error, lastFetch, refresh, ensureLoaded, setBlocks, save, publish, discard } = useStorefront();
+  const { home, blocks, dirty, status, error, lastFetch, refresh, ensureLoaded, setBlocks, save, publish, discard, banners, bannersStatus, ensureBanners, refreshBanners, editingDirty } = useStorefront();
   const { hasPermission } = useAuth();
   const { showToast } = useToast();
-  useEnsureLoaded(ensureLoaded);
+  useEnsureLoaded(ensureLoaded, ensureBanners);
+  const [params, setParams] = useSearchParams();
+  const tab = params.get("tab") === "banners" ? "banners" : "home";
+  const setTab = (t: "home" | "banners") => setParams(t === "banners" ? { tab: t } : {}, { replace: true });
   const canManage = hasPermission("promo:update");
   const [open, setOpen] = useState<string | null>(null);
   const [device, setDevice] = useState<Device>("desktop");
@@ -75,11 +79,23 @@ export default function StorefrontHomePage() {
     <div className="space-y-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold text-gray-900">Home de la tienda</h1>
+          <h1 className="text-2xl font-semibold text-gray-900">Tienda</h1>
           <p className="text-sm text-gray-500">Escoge qué ve la clienta al entrar, en qué orden y con qué fotos.</p>
         </div>
-        <RefreshButton status={status} lastFetch={lastFetch} onRefresh={() => (dirty ? setConfirm("refresh") : refresh())} />
+        <RefreshButton status={tab === "banners" ? bannersStatus : status} lastFetch={lastFetch} onRefresh={() => (tab === "banners" ? refreshBanners() : dirty ? setConfirm("refresh") : refresh())} />
       </div>
+
+      <div className="flex gap-1 border-b border-gray-200" role="tablist" aria-label="Tienda">
+        {([["home", "Home", dirty], ["banners", "Banners", editingDirty]] as const).map(([k, label, pending]) => (
+          <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
+            className={`px-4 py-2 text-sm border-b-2 -mb-px inline-flex items-center gap-2 ${tab === k ? "border-emerald-600 text-emerald-700 font-medium" : "border-transparent text-gray-600 hover:text-gray-900"}`}>
+            {label}{pending && <span className="w-2 h-2 rounded-full bg-amber-500" title="Cambios sin guardar" />}
+          </button>
+        ))}
+      </div>
+
+      {tab === "banners" && <BannersTab canManage={canManage} />}
+      {tab === "home" && <>
 
       {status === "error" && (
         <div className="flex items-center gap-3 text-sm text-red-700 bg-red-50 border border-red-200 rounded px-3 py-2">
@@ -97,11 +113,7 @@ export default function StorefrontHomePage() {
               </p>
               {home.publishedAt && <p className="text-xs text-gray-500">Última publicación: {dateTime(home.publishedAt)}</p>}
             </div>
-            <div className="inline-flex rounded-lg border border-gray-300 overflow-hidden" role="group" aria-label="Ver como">
-              {([["desktop", Monitor, "Compu"], ["mobile", Smartphone, "Celular"]] as const).map(([v, Icon, label]) => (
-                <button key={v} type="button" aria-pressed={device === v} onClick={() => setDevice(v)} className={`px-3 py-1.5 text-sm inline-flex items-center gap-1.5 ${device === v ? "bg-gray-900 text-white" : "bg-white text-gray-700 hover:bg-gray-50"}`}><Icon className="w-4 h-4" />{label}</button>
-              ))}
-            </div>
+            <DeviceToggle device={device} onChange={setDevice} />
             {canManage && (
               <div className="flex gap-2">
                 {(dirty || home.hasChanges) && <Button type="button" variant="ghost" disabled={!!busy} onClick={() => setConfirm("discard")}>Descartar</Button>}
@@ -115,7 +127,7 @@ export default function StorefrontHomePage() {
 
           {canManage && (
             <div className="flex flex-wrap items-center gap-2">
-              <Button type="button" variant="outline" disabled={blocks.length >= MAX_BLOCKS} onClick={() => add({ id: newId(), type: "banner", enabled: true, layout: 1, title: "", slots: [null], startsAt: null, endsAt: null })}><ImageIcon className="w-4 h-4 mr-1" />Agregar banner</Button>
+              <Button type="button" variant="outline" disabled={blocks.length >= MAX_BLOCKS} onClick={() => add({ id: newId(), type: "banner", enabled: true, name: blocks.some((b) => b.type === "banner") ? "Otro banner" : "Banner principal" })}><ImageIcon className="w-4 h-4 mr-1" />Agregar espacio de banner</Button>
               <Button type="button" variant="outline" disabled={blocks.length >= MAX_BLOCKS} onClick={() => add({ id: newId(), type: "products", enabled: true, title: blocks.some((b) => b.type === "products" && b.title === "Más vendidos") ? "Recomendados" : "Más vendidos", items: [] })}><ShoppingBag className="w-4 h-4 mr-1" />Agregar fila de productos</Button>
             </div>
           )}
@@ -132,7 +144,7 @@ export default function StorefrontHomePage() {
                       <Icon className={`w-5 h-5 shrink-0 ${b.enabled ? "text-gray-700" : "text-gray-300"}`} />
                       <span className="min-w-0">
                         <span className={`block text-sm font-medium truncate ${b.enabled ? "text-gray-900" : "text-gray-400"}`}>{blockName(b)}</span>
-                        <span className="block text-xs text-gray-500 truncate">{b.enabled ? blockInfo(b) : "Apagada"}</span>
+                        <span className="block text-xs text-gray-500 truncate">{b.enabled ? blockInfo(b, banners) : "Apagada"}</span>
                       </span>
                       {editable && <ChevronDown className={`w-4 h-4 ml-auto text-gray-400 transition-transform ${isOpen ? "rotate-180" : ""}`} />}
                     </button>
@@ -147,9 +159,10 @@ export default function StorefrontHomePage() {
                   </div>
                   {isOpen && (
                     <div className="border-t border-gray-100 p-4">
-                      {b.type === "hero" && <HeroEditor block={b} onChange={change} canManage={canManage} device={device} />}
-                      {b.type === "banner" && <BannerEditor block={b} onChange={change} canManage={canManage} device={device} />}
-                      {b.type === "products" && <ProductsEditor block={b} onChange={change} canManage={canManage} device={device} />}
+                      {b.type === "hero" && <HeroEditor block={b} onChange={change} canManage={canManage} />}
+                      {b.type === "banner" && <SpaceEditor block={b} onChange={change} canManage={canManage} device={device} onManage={() => setTab("banners")} />}
+                      {b.type === "collections" && <CollectionsEditor block={b} onChange={change} canManage={canManage} />}
+                      {b.type === "products" && <ProductsEditor block={b} onChange={change} canManage={canManage} />}
                     </div>
                   )}
                 </li>
@@ -158,6 +171,7 @@ export default function StorefrontHomePage() {
           </ol>
         </>
       )}
+      </>}
 
       <ConfirmDialog isOpen={confirm === "publish"} title="¿Publicar en la tienda?" message="Las clientas verán el home como lo dejaste aquí en menos de un minuto." confirmLabel="Publicar"
         onCancel={() => setConfirm(null)} onConfirm={() => { setConfirm(null); void run("publish", publish, "El home ya está publicado"); }} />
@@ -165,7 +179,7 @@ export default function StorefrontHomePage() {
         onCancel={() => setConfirm(null)} onConfirm={() => { setConfirm(null); void run("discard", discard, "Cambios descartados"); }} />
       <ConfirmDialog isOpen={confirm === "refresh"} title="Tienes cambios sin guardar" message="Si actualizas, se pierden y se carga el último borrador guardado." confirmLabel="Actualizar de todos modos" variant="destructive"
         onCancel={() => setConfirm(null)} onConfirm={() => { setConfirm(null); void refresh(); }} />
-      <ConfirmDialog isOpen={typeof confirm === "object" && confirm !== null} title="¿Quitar esta sección?" message="Se quita del borrador. Si solo quieres esconderla, apágala." confirmLabel="Quitar" variant="destructive"
+      <ConfirmDialog isOpen={typeof confirm === "object" && confirm !== null} title="¿Quitar esta sección?" message="Se quita del borrador. Si solo quieres esconderla, apágala. Los banners no se borran." confirmLabel="Quitar" variant="destructive"
         onCancel={() => setConfirm(null)} onConfirm={() => { if (confirm && typeof confirm === "object") { const id = confirm.remove; setBlocks((p) => p.filter((b) => b.id !== id)); } setConfirm(null); }} />
     </div>
   );

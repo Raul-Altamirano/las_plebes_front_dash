@@ -1,9 +1,19 @@
 // El esqueleto del banner: los huecos del formato con su medida, que se van llenando con fotos.
-import { ImagePlus } from "lucide-react";
+import { ImagePlus, Monitor, Smartphone } from "lucide-react";
 import { FRAMES, frameLabel, type Frame, type Layout, type Slot } from "../../types/storefront";
 import { FramedPhoto } from "./FramedPhoto";
 
 export type Device = "desktop" | "mobile";
+
+export function DeviceToggle({ device, onChange }: { device: Device; onChange: (d: Device) => void }) {
+  return (
+    <div className="inline-flex rounded-lg border border-gray-300 overflow-hidden" role="group" aria-label="Ver como">
+      {([["desktop", Monitor, "Compu"], ["mobile", Smartphone, "Celular"]] as const).map(([v, Icon, label]) => (
+        <button key={v} type="button" aria-pressed={device === v} onClick={() => onChange(v)} className={`px-3 py-1.5 text-sm inline-flex items-center gap-1.5 ${device === v ? "bg-gray-900 text-white" : "bg-white text-gray-700 hover:bg-gray-50"}`}><Icon className="w-4 h-4" />{label}</button>
+      ))}
+    </div>
+  );
+}
 
 export function SlotButton({ slot, frame, label, disabled, onClick, mobile = false, fill = false }: {
   slot: Slot | null; frame: Frame; label: string; disabled?: boolean; onClick?: () => void; mobile?: boolean; fill?: boolean;

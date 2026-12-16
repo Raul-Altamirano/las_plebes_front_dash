@@ -150,7 +150,7 @@ export function PhotoPicker({ open, onClose, onPick, multiple = 1, hint }: {
           </div>
         ) : (
           <p className="py-8 text-center text-sm text-gray-500">
-            {bannersStatus === "loading" ? "Cargando…" : bannersStatus === "error" ? "No se pudieron cargar tus banners." : "Todavía no guardas banners. Arma uno y usa \"Guardar en Mis banners\"."}
+            {bannersStatus === "loading" ? "Cargando…" : bannersStatus === "error" ? "No se pudieron cargar tus banners." : "Todavía no tienes banners."}
           </p>
         ))}
 

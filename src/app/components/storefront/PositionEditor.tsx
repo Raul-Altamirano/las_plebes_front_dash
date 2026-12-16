@@ -1,7 +1,7 @@
 // Acomodar la foto dentro de su recuadro: se arrastra, o se mueve con las barras.
 import { useRef, useState } from "react";
 import { AlertTriangle, Move } from "lucide-react";
-import { FRAMES, frameLabel, type Fit, type Frame } from "../../types/storefront";
+import { DIAMOND, FRAMES, frameLabel, type Fit, type Frame } from "../../types/storefront";
 import { FramedPhoto } from "./FramedPhoto";
 
 const clamp = (n: number) => Math.min(100, Math.max(0, n));
@@ -42,6 +42,12 @@ export function PositionEditor({ url, fit, posX, posY, frame, onChange }: {
         onPointerDown={(e) => { if (!(movesX || movesY)) return; e.currentTarget.setPointerCapture(e.pointerId); drag.current = { x: e.clientX, y: e.clientY, posX, posY }; }}
         onPointerMove={move} onPointerUp={() => { drag.current = null; }} onPointerCancel={() => { drag.current = null; }}>
         <FramedPhoto url={url} fit={fit} posX={posX} posY={posY} onSize={(w, h) => setSize({ url, w, h })} />
+        {frame === "diamond" && (
+          // Lo que queda fuera del rombo no se ve en la tienda
+          <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden className="absolute inset-0 w-full h-full pointer-events-none">
+            <path d={`M0 0H100V100H0Z M${DIAMOND.join("L")}Z`} fillRule="evenodd" fill="black" fillOpacity="0.55" />
+          </svg>
+        )}
         {(movesX || movesY) && (
           <span className="absolute bottom-2 left-1/2 -translate-x-1/2 inline-flex items-center gap-1 px-2 py-1 rounded-full bg-black/60 text-white text-xs pointer-events-none whitespace-nowrap"><Move className="w-3 h-3" />Arrastra para acomodar</span>
         )}

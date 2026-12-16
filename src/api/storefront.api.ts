@@ -1,7 +1,7 @@
 // src/api/storefront.api.ts — home de la tienda (lambda de productos)
 import { createApiClient } from "./http";
 import { uploadToSignedUrl, generateUniqueFileName } from "../app/services/uploadProvider";
-import type { Block, SavedBanner, Slot, StorefrontHome } from "../app/types/storefront";
+import type { Banner, BannerContent, BannerSpace, Block, StorefrontHome } from "../app/types/storefront";
 
 const apiFetch = createApiClient(
   (import.meta.env.VITE_CATALOG_BASE_URL as string | undefined) ?? "/api/catalog-products"
@@ -21,14 +21,24 @@ export const publishHome = async (revision: number) =>
 export const discardDraft = async (revision: number) =>
   (await apiFetch<Data<StorefrontHome>>("/storefront/home/discard", { method: "POST", label: "storefront.discard", body: JSON.stringify({ revision }) })).data;
 
-export const listBanners = async () =>
-  (await apiFetch<{ items: SavedBanner[] }>("/storefront/banners", { label: "storefront.banners" })).items ?? [];
+// Todas regresan la lista completa: activar uno puede apagar a otro.
+export interface BannersView { items: Banner[]; spaces: BannerSpace[] }
 
-export const createBanner = async (body: { name: string; layout: number; title: string; slots: (Slot | null)[] }) =>
-  (await apiFetch<Data<SavedBanner>>("/storefront/banners", { method: "POST", label: "storefront.banners.create", body: JSON.stringify(body) })).data;
+export const listBanners = () =>
+  apiFetch<BannersView>("/storefront/banners", { label: "storefront.banners" });
+
+export const createBanner = (body: BannerContent) =>
+  apiFetch<BannersView & { id: string }>("/storefront/banners", { method: "POST", label: "storefront.banners.create", body: JSON.stringify(body) });
+
+export const updateBanner = (id: string, body: BannerContent & { rev: number }) =>
+  apiFetch<BannersView>(`/storefront/banners/${id}`, { method: "PUT", label: "storefront.banners.update", body: JSON.stringify(body) });
+
+/** `home` viene solo si hubo que agregarle el primer espacio de banner */
+export const setBannerActive = (id: string, active: boolean, spaceId?: string) =>
+  apiFetch<BannersView & { home: StorefrontHome | null }>(`/storefront/banners/${id}/active`, { method: "PATCH", label: "storefront.banners.active", body: JSON.stringify({ active, spaceId }) });
 
 export const deleteBanner = (id: string) =>
-  apiFetch(`/storefront/banners/${id}`, { method: "DELETE", label: "storefront.banners.delete" });
+  apiFetch<BannersView>(`/storefront/banners/${id}`, { method: "DELETE", label: "storefront.banners.delete" });
 
 // ─── Fotos ────────────────────────────────────────────────────────────────────
 const MAX_SIDE = 2400;

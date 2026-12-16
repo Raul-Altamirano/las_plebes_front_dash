@@ -1,38 +1,26 @@
 // Editar una foto del home: acomodo, versión para celular, enlace y descripción.
 import { useState } from "react";
-import { useProducts } from "../../store/ProductsContext";
-import { useEnsureLoaded } from "../../hooks/useEnsureLoaded";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../ui/dialog";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Label } from "../ui/label";
-import { selectCls } from "../planning/CatalogPickers";
 import { FitToggle, PositionEditor } from "./PositionEditor";
 import { PhotoPicker } from "./PhotoPicker";
-import { frameLabel, type Frame, type Slot, type SlotLink } from "../../types/storefront";
-
-export const badUrl = (url: string) => !/^\/(?![/\\])/.test(url) && !/^https:\/\/[^\s]+\.[^\s]+/.test(url);
+import { LinkFields, linkProblem, tidyLink } from "./LinkFields";
+import { frameLabel, type Frame, type Slot } from "../../types/storefront";
 
 export function SlotEditorDialog({ slot, frame, title, onSave, onRemove, onClose }: {
   slot: Slot; frame: Frame; title: string; onSave: (s: Slot) => void; onRemove: () => void; onClose: () => void;
 }) {
-  const { products, ensureLoaded } = useProducts();
-  useEnsureLoaded(ensureLoaded);
   const [s, setS] = useState<Slot>(slot);
   const [picking, setPicking] = useState<"main" | "mobile" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const set = (patch: Partial<Slot>) => setS((p) => ({ ...p, ...patch }));
-  const active = products.filter((p) => p.status === "ACTIVE" || (s.link.type === "product" && s.link.productId === p.id)).sort((a, b) => a.name.localeCompare(b.name, "es"));
-
-  const setLink = (type: SlotLink["type"]) => {
-    setError(null);
-    set({ link: type === "product" ? { type, productId: s.productId ?? "" } : type === "url" ? { type, url: "" } : { type } });
-  };
 
   const save = () => {
-    if (s.link.type === "product" && !s.link.productId) return setError("Escoge a qué producto lleva la foto.");
-    if (s.link.type === "url" && badUrl(s.link.url.trim())) return setError("El enlace debe empezar con https:// o con / si es de tu tienda.");
-    onSave(s.link.type === "url" ? { ...s, link: { type: "url", url: s.link.url.trim() } } : s);
+    const problem = linkProblem(s.link);
+    if (problem) return setError(problem);
+    onSave({ ...s, link: tidyLink(s.link) });
   };
 
   return (
@@ -70,30 +58,7 @@ export function SlotEditorDialog({ slot, frame, title, onSave, onRemove, onClose
             )}
 
             <div className="grid sm:grid-cols-2 gap-4 border-t border-gray-200 pt-4">
-              <div className="space-y-1">
-                <Label htmlFor="slot-link">Al tocarla lleva a</Label>
-                <select id="slot-link" className={selectCls} value={s.link.type} onChange={(e) => setLink(e.target.value as SlotLink["type"])}>
-                  <option value="none">Ningún lado</option>
-                  <option value="collection">Toda la colección</option>
-                  <option value="product">Un producto</option>
-                  <option value="url">Otro enlace</option>
-                </select>
-              </div>
-              {s.link.type === "product" && (
-                <div className="space-y-1">
-                  <Label htmlFor="slot-product">Producto</Label>
-                  <select id="slot-product" className={selectCls} value={s.link.productId} onChange={(e) => { setError(null); set({ link: { type: "product", productId: e.target.value } }); }}>
-                    <option value="">Escoge un producto</option>
-                    {active.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-                  </select>
-                </div>
-              )}
-              {s.link.type === "url" && (
-                <div className="space-y-1">
-                  <Label htmlFor="slot-url">Enlace</Label>
-                  <Input id="slot-url" value={s.link.url} placeholder="https://… o /coleccion" onChange={(e) => { setError(null); set({ link: { type: "url", url: e.target.value } }); }} />
-                </div>
-              )}
+              <LinkFields id="slot" link={s.link} productId={s.productId} onChange={(link) => { setError(null); set({ link }); }} />
               <div className="space-y-1 sm:col-span-2">
                 <Label htmlFor="slot-alt">Descripción de la foto</Label>
                 <Input id="slot-alt" value={s.alt} maxLength={140} placeholder="Botas cafés bordadas" onChange={(e) => set({ alt: e.target.value })} />

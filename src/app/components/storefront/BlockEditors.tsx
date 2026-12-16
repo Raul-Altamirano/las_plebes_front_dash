@@ -1,9 +1,7 @@
 // Editores de cada tipo de sección del home.
 import { useState } from "react";
-import { ArrowLeft, ArrowRight, BookmarkPlus, Crop, FolderOpen, Plus, Trash2, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, Crop, Plus, Trash2, X } from "lucide-react";
 import { useProducts } from "../../store/ProductsContext";
-import { useStorefront } from "../../store/StorefrontContext";
-import { useToast } from "../../store/ToastContext";
 import { useEnsureLoaded } from "../../hooks/useEnsureLoaded";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../ui/dialog";
 import { Button } from "../ui/button";
@@ -12,20 +10,20 @@ import { Label } from "../ui/label";
 import { Thumb } from "../planning/Thumb";
 import { FramedPhoto } from "./FramedPhoto";
 import { FitToggle, PositionEditor } from "./PositionEditor";
-import { LayoutIcon, LayoutPreview, SlotButton, type Device } from "./LayoutPreview";
+import { SlotButton } from "./LayoutPreview";
 import { PhotoGrid, PhotoPicker, ProductList, pesos } from "./PhotoPicker";
 import { SlotEditorDialog } from "./SlotEditorDialog";
 import {
-  LAYOUTS, MAX_HERO, MAX_ITEMS, frameLabel, productPhotos, storePrice,
-  type BannerBlock, type Frame, type HeroBlock, type Layout, type ProductItem, type ProductsBlock, type Slot,
+  MAX_HERO, MAX_ITEMS, frameLabel, productPhotos, storePrice,
+  type Frame, type HeroBlock, type ProductItem, type ProductsBlock, type Slot,
 } from "../../types/storefront";
 
-type Edit<T> = { block: T; onChange: (b: T) => void; canManage: boolean; device: Device };
-const swap = <T,>(a: T[], i: number, j: number) => { const n = [...a]; [n[i], n[j]] = [n[j], n[i]]; return n; };
-const iconBtn = "p-1.5 rounded-md text-gray-600 hover:bg-gray-100 disabled:opacity-30 disabled:hover:bg-transparent";
+export type Edit<T> = { block: T; onChange: (b: T) => void; canManage: boolean };
+export const swap = <T,>(a: T[], i: number, j: number) => { const n = [...a]; [n[i], n[j]] = [n[j], n[i]]; return n; };
+export const iconBtn = "p-1.5 rounded-md text-gray-600 hover:bg-gray-100 disabled:opacity-30 disabled:hover:bg-transparent";
 
 /** Abre el selector si el hueco está vacío, o el editor si ya tiene foto */
-function useSlotDialogs({ get, put, frame, name }: { get: (i: number) => Slot | null; put: (i: number, s: Slot | null) => void; frame: Frame; name: (i: number) => string }) {
+export function useSlotDialogs({ get, put, frame, name }: { get: (i: number) => Slot | null; put: (i: number, s: Slot | null) => void; frame: Frame; name: (i: number) => string }) {
   const [at, setAt] = useState<number | null>(null);
   const slot = at === null ? null : get(at);
   const node = at === null ? null : slot
@@ -65,131 +63,6 @@ export function HeroEditor({ block, onChange, canManage }: Edit<HeroBlock>) {
         onPick={(slots) => { onChange({ ...block, slots: [...block.slots, ...slots].slice(0, MAX_HERO) }); setAdding(false); }} />
       {dialogs.node}
     </div>
-  );
-}
-
-// ── Banner de 1, 3, 4 o 5 fotos ───────────────────────────────────────────────
-export function BannerEditor({ block, onChange, canManage, device }: Edit<BannerBlock>) {
-  const { showToast } = useToast();
-  const { saveBanner } = useStorefront();
-  const [saving, setSaving] = useState(false);
-  const [naming, setNaming] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [pendingLayout, setPendingLayout] = useState<Layout | null>(null);
-  const frame: Frame = block.layout === 1 ? "wide" : "tall";
-  const filled = block.slots.filter(Boolean).length;
-  const dialogs = useSlotDialogs({
-    get: (i) => block.slots[i] ?? null, frame, name: (i) => (block.layout === 1 ? "Foto del banner" : `Foto ${i + 1}`),
-    put: (i, s) => onChange({ ...block, slots: block.slots.map((x, k) => (k === i ? s : x)) }),
-  });
-
-  const applyLayout = (layout: Layout) => {
-    // Las fotos que ya pusiste se acomodan en los primeros huecos
-    const kept = block.slots.filter((s): s is Slot => !!s);
-    onChange({ ...block, layout, slots: Array.from({ length: layout }, (_, i) => kept[i] ?? null) });
-    setPendingLayout(null);
-  };
-
-  const saveAs = async () => {
-    if (!naming?.trim()) return;
-    setSaving(true);
-    try { await saveBanner({ name: naming.trim(), layout: block.layout, title: block.title, slots: block.slots }); showToast("success", `"${naming.trim()}" está en Mis banners`); setNaming(null); }
-    catch (e: any) { showToast("error", e?.message ?? "No se pudo guardar el banner"); }
-    finally { setSaving(false); }
-  };
-
-  return (
-    <div className="space-y-4">
-      <fieldset disabled={!canManage} className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-        <legend className="sr-only">Formato</legend>
-        {LAYOUTS.map((l) => (
-          <button key={l.value} type="button" aria-pressed={block.layout === l.value}
-            onClick={() => { if (l.value === block.layout) return; if (filled > l.value) setPendingLayout(l.value); else applyLayout(l.value); }}
-            className={`rounded-lg border p-3 text-left ${block.layout === l.value ? "border-emerald-600 bg-emerald-50 text-emerald-700" : "border-gray-200 text-gray-400 hover:border-gray-400"}`}>
-            <LayoutIcon layout={l.value} />
-            <span className="block mt-2 text-sm font-medium text-gray-900">{l.label}</span>
-            <span className="block text-xs text-gray-500">{l.help}</span>
-          </button>
-        ))}
-      </fieldset>
-
-      <LayoutPreview layout={block.layout} slots={block.slots} device={device} onPick={canManage ? dialogs.open : undefined} />
-      <p className="text-xs text-gray-500">
-        Medida sugerida: {block.layout === 1 ? `${frameLabel("wide")} en compu y ${frameLabel("tall")} en celular` : `${frameLabel("tall")} cada foto`}.
-        {block.layout > 1 && " En celular se deslizan con el dedo."}
-      </p>
-
-      <div className="grid sm:grid-cols-3 gap-4">
-        <div className="space-y-1"><Label htmlFor={`t-${block.id}`}>Título (opcional)</Label><Input id={`t-${block.id}`} value={block.title} maxLength={80} disabled={!canManage} placeholder="Promos de diciembre" onChange={(e) => onChange({ ...block, title: e.target.value })} /></div>
-        <div className="space-y-1"><Label htmlFor={`s-${block.id}`}>Se muestra desde (opcional)</Label><Input id={`s-${block.id}`} type="date" value={block.startsAt ?? ""} max={block.endsAt ?? undefined} disabled={!canManage} onChange={(e) => onChange({ ...block, startsAt: e.target.value || null })} /></div>
-        <div className="space-y-1"><Label htmlFor={`e-${block.id}`}>Hasta (opcional)</Label><Input id={`e-${block.id}`} type="date" value={block.endsAt ?? ""} min={block.startsAt ?? undefined} disabled={!canManage} onChange={(e) => onChange({ ...block, endsAt: e.target.value || null })} /></div>
-      </div>
-
-      {canManage && (
-        <div className="flex flex-wrap gap-2">
-          <Button type="button" variant="outline" size="sm" onClick={() => setLoading(true)}><FolderOpen className="w-4 h-4 mr-1" />Usar uno de Mis banners</Button>
-          <Button type="button" variant="outline" size="sm" onClick={() => filled ? setNaming(block.title) : showToast("warning", "Ponle al menos una foto antes de guardarlo")}><BookmarkPlus className="w-4 h-4 mr-1" />Guardar en Mis banners</Button>
-        </div>
-      )}
-
-      {dialogs.node}
-      <SavedBannersDialog open={loading} onClose={() => setLoading(false)} canManage={canManage}
-        onUse={(b) => { onChange({ ...block, layout: b.layout, title: b.title, slots: b.slots }); setLoading(false); }} />
-      <Dialog open={naming !== null} onOpenChange={(o) => { if (!o && !saving) setNaming(null); }}>
-        <DialogContent className="max-w-md">
-          <DialogHeader><DialogTitle>Guardar en Mis banners</DialogTitle><DialogDescription>Para volver a usarlo después con las mismas fotos.</DialogDescription></DialogHeader>
-          <form onSubmit={(e) => { e.preventDefault(); void saveAs(); }} className="space-y-4">
-            <div className="space-y-1"><Label htmlFor="banner-name">Nombre</Label><Input id="banner-name" autoFocus value={naming ?? ""} maxLength={60} placeholder="Navidad 2026" onChange={(e) => setNaming(e.target.value)} /></div>
-            <div className="flex justify-end gap-2"><Button type="button" variant="outline" disabled={saving} onClick={() => setNaming(null)}>Cancelar</Button><Button type="submit" disabled={saving || !naming?.trim()}>{saving ? "Guardando…" : "Guardar"}</Button></div>
-          </form>
-        </DialogContent>
-      </Dialog>
-      <Dialog open={pendingLayout !== null} onOpenChange={(o) => { if (!o) setPendingLayout(null); }}>
-        <DialogContent className="max-w-md">
-          <DialogHeader><DialogTitle>Este formato lleva menos fotos</DialogTitle><DialogDescription>Se {pendingLayout === 1 ? "queda la primera foto" : `quedan las primeras ${pendingLayout} fotos`} y se {filled - (pendingLayout ?? 0) === 1 ? "quita la última" : `quitan las últimas ${filled - (pendingLayout ?? 0)}`}.</DialogDescription></DialogHeader>
-          <div className="flex justify-end gap-2"><Button type="button" variant="outline" onClick={() => setPendingLayout(null)}>Cancelar</Button><Button type="button" onClick={() => pendingLayout && applyLayout(pendingLayout)}>Cambiar formato</Button></div>
-        </DialogContent>
-      </Dialog>
-    </div>
-  );
-}
-
-function SavedBannersDialog({ open, onClose, onUse, canManage }: { open: boolean; onClose: () => void; canManage: boolean; onUse: (b: { layout: Layout; title: string; slots: (Slot | null)[] }) => void }) {
-  if (!open) return null;
-  return <SavedBannersInner onClose={onClose} onUse={onUse} canManage={canManage} />;
-}
-
-function SavedBannersInner({ onClose, onUse, canManage }: { onClose: () => void; canManage: boolean; onUse: (b: { layout: Layout; title: string; slots: (Slot | null)[] }) => void }) {
-  const { banners, bannersStatus, ensureBanners, removeBanner } = useStorefront();
-  const { showToast } = useToast();
-  const [confirm, setConfirm] = useState<string | null>(null);
-  useEnsureLoaded(ensureBanners);
-  const remove = async (id: string) => {
-    try { await removeBanner(id); } catch (e: any) { showToast("error", e?.message ?? "No se pudo borrar"); } finally { setConfirm(null); }
-  };
-  return (
-    <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
-      <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto">
-        <DialogHeader><DialogTitle>Mis banners</DialogTitle><DialogDescription>Al usar uno se cambian las fotos y el formato de este banner.</DialogDescription></DialogHeader>
-        {banners.length === 0 && <p className="py-8 text-center text-sm text-gray-500">{bannersStatus === "success" ? "Todavía no guardas ninguno." : bannersStatus === "error" ? "No se pudieron cargar. Cierra e intenta de nuevo." : "Cargando…"}</p>}
-        <div className="space-y-3">
-          {banners.map((b) => (
-            <div key={b.id} className="border border-gray-200 rounded-lg p-3 space-y-2">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-sm font-medium text-gray-900">{b.name}</p>
-                {confirm === b.id ? (
-                  <span className="flex items-center gap-2 text-sm">¿Borrarlo de Mis banners?
-                    <Button type="button" size="sm" variant="destructive" onClick={() => void remove(b.id)}>Borrar</Button><Button type="button" size="sm" variant="outline" onClick={() => setConfirm(null)}>No</Button></span>
-                ) : (
-                  <span className="flex gap-2">{canManage && <Button type="button" size="sm" variant="ghost" aria-label={`Borrar ${b.name}`} onClick={() => setConfirm(b.id)}><Trash2 className="w-4 h-4" /></Button>}<Button type="button" size="sm" onClick={() => onUse(b)}>Usar</Button></span>
-                )}
-              </div>
-              <LayoutPreview layout={b.layout} slots={b.slots} device="desktop" />
-            </div>
-          ))}
-        </div>
-      </DialogContent>
-    </Dialog>
   );
 }
 
