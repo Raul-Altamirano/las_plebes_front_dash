@@ -71,6 +71,8 @@ import PlanningRequestDetail from "./app/pages/PlanningRequestDetail";
 import RestockPage from "./app/pages/RestockPage";
 import PurchaseOrderDetail from "./app/pages/PurchaseOrderDetail";
 import CatalogsPage from "./app/pages/CatalogsPage";
+import { StorefrontProvider } from "./app/store/StorefrontContext";
+import StorefrontHomePage from "./app/pages/StorefrontHomePage";
 import CatalogDetailPage from "./app/pages/CatalogDetailPage";
 import ColorsPage from "./app/pages/ColorsPage"; // ← AGREGADO
 
@@ -87,6 +89,7 @@ function AppLayout() {
       return "Editar Producto";
     if (pathname === "/categories") return "Categorías";
     if (pathname === "/colors") return "Colores"; // ← AGREGADO
+    if (pathname === "/storefront") return "Tienda";
     if (pathname === "/promotions") return "Promociones";
     if (pathname === "/coupons") return "Cupones";
     if (pathname === "/orders") return "Pedidos";
@@ -165,6 +168,9 @@ function AppLayout() {
               <Route path="/planning/restock" element={<RequirePermission permission="planning:read"><RestockPage /></RequirePermission>} />
               <Route path="/planning/purchase-orders/:id" element={<RequirePermission permission="planning:read"><PurchaseOrderDetail /></RequirePermission>} />
               <Route path="/planning/requests/:id/edit" element={<RequirePermission permission="planning:manage"><PlanningRequestForm /></RequirePermission>} />
+
+              {/* ── TIENDA (home de la tienda) ── */}
+              <Route path="/storefront" element={<RequirePermission permission="promo:read"><StorefrontHomePage /></RequirePermission>} />
 
               {/* ── CATÁLOGOS (tallas, proveedores, características) ── */}
               <Route
@@ -405,7 +411,7 @@ function App() {
                                               <InboxProvider>
                                                 <NotesProvider>
                                                   <PaymentsProvider>
-                                                    <AppLayout />
+                                                    <StorefrontProvider><AppLayout /></StorefrontProvider>
                                                   </PaymentsProvider>
                                                 </NotesProvider>
                                               </InboxProvider>
