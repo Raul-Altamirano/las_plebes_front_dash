@@ -74,7 +74,9 @@ import CatalogsPage from "./app/pages/CatalogsPage";
 import { StorefrontProvider } from "./app/store/StorefrontContext";
 import StorefrontHomePage from "./app/pages/StorefrontHomePage";
 import CatalogDetailPage from "./app/pages/CatalogDetailPage";
-import ColorsPage from "./app/pages/ColorsPage"; // ← AGREGADO
+import ColorsPage from "./app/pages/ColorsPage";
+import ChannelsPage from "./app/pages/ChannelsPage"; // MOCKUP
+import CampaignsPage from "./app/pages/CampaignsPage"; // MOCKUP
 
 function AppLayout() {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
@@ -82,7 +84,7 @@ function AppLayout() {
 
 
   const getPageTitle = (pathname: string) => {
-    if (pathname === "/dashboard") return "Dashboard";
+    if (pathname === "/dashboard") return "Inicio";
     if (pathname === "/products") return "Productos";
     if (pathname === "/products/new") return "Nuevo Producto";
     if (pathname.includes("/products/") && pathname.includes("/edit"))
@@ -107,6 +109,12 @@ function AppLayout() {
     if (pathname === "/users") return "Usuarios y Roles";
     if (pathname === "/audit") return "Auditoría";
     if (pathname === "/search") return "Resultados de Búsqueda";
+    if (pathname === "/canales") return "Canales";
+    if (pathname === "/campanas") return "Campañas";
+    if (pathname === "/inbox") return "Mensajes";
+    if (pathname === "/payments") return "Pagos";
+    if (pathname === "/planning" || pathname.startsWith("/planning/")) return "Planeación";
+    if (pathname === "/catalogs" || pathname.startsWith("/catalogs/")) return "Tallas y más";
     return "Dashboard";
   };
 
@@ -322,6 +330,9 @@ function AppLayout() {
                 }
               />
               <Route path="/search" element={<SearchResults />} />
+              {/* ── MOCKUP: Canales y Campañas ── */}
+              <Route path="/canales" element={<RequirePermission permission="meta:read"><ChannelsPage /></RequirePermission>} />
+              <Route path="/campanas" element={<RequirePermission permission="meta:read"><CampaignsPage /></RequirePermission>} />
               <Route
                 path="/marketplaces"
                 element={
