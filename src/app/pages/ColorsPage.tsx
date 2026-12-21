@@ -4,6 +4,8 @@ import { useColors } from '../store/ColorsContext';
 import type { Color, ColorFormData } from '../types/color.types';
 import { useEnsureLoaded } from '../hooks/useEnsureLoaded';
 import { RefreshButton } from '../components/RefreshButton';
+import { Link } from 'react-router';
+import { ChevronLeft } from 'lucide-react';
 
 const toSlug = (name: string): string =>
   name
@@ -333,6 +335,7 @@ const handleSave = async (formData: ColorFormData, id?: string) => {
 
       <div className="bg-white border-b border-gray-200 px-6 py-5 flex items-center justify-between">
         <div>
+          <Link to="/catalogs" className="text-sm text-blue-600 inline-flex items-center mb-1"><ChevronLeft className="w-4 h-4" />Colores, tallas y más</Link>
           <h1 className="text-xl font-bold text-gray-900">Colores</h1>
           <p className="text-sm text-gray-500 mt-0.5">Catálogo de colores disponibles para variantes de productos</p>
         </div>

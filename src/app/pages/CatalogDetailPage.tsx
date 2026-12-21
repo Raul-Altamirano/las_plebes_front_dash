@@ -141,7 +141,7 @@ export default function CatalogDetailPage() {
   if (!catalog) {
     return (
       <div className="space-y-3">
-        <Link to="/catalogs" className="text-sm text-blue-600 inline-flex items-center"><ChevronLeft className="w-4 h-4" />Catálogos</Link>
+        <Link to="/catalogs" className="text-sm text-blue-600 inline-flex items-center"><ChevronLeft className="w-4 h-4" />Colores, tallas y más</Link>
         <p className="text-sm text-gray-500">{status === "success" ? "Catálogo no encontrado." : "Cargando…"}</p>
       </div>
     );
@@ -154,7 +154,7 @@ export default function CatalogDetailPage() {
 
   return (
     <div className="space-y-6 max-w-4xl">
-      <Link to="/catalogs" className="text-sm text-blue-600 inline-flex items-center"><ChevronLeft className="w-4 h-4" />Catálogos</Link>
+      <Link to="/catalogs" className="text-sm text-blue-600 inline-flex items-center"><ChevronLeft className="w-4 h-4" />Colores, tallas y más</Link>
 
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>

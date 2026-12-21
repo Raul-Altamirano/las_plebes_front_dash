@@ -1,109 +1,110 @@
 import { Link, useLocation } from 'react-router-dom';
-import {
-  LayoutDashboard,
-  Package,
-  Tags,
-  Percent,
-  Ticket,
-  ShoppingCart,
-  UserCircle,
-  Users,
-  Settings,
-  FileText,
-  RefreshCw,
-  MapPin,
-  Share2,
-  MessageSquare,
-  StickyNote,
-  CreditCard,
-  Layers,
-  ClipboardList,
-  Store,
-} from 'lucide-react';
 import { useAuth } from '../store/AuthContext';
 import logo from '../../assets/logo_las_plabes.jpg';
+import {
+  NAV_SECTIONS,
+  SETTINGS_SECTION,
+  isItemActive,
+  isSectionActive,
+  visibleItems,
+  sectionHref,
+  type NavItem,
+  type NavSection,
+} from '../config/navigation';
 
-const menuItems = [
-  { path: '/dashboard',    label: 'Dashboard',           icon: LayoutDashboard, permission: undefined },
-  { path: '/products',     label: 'Productos',           icon: Package,         permission: 'product:read'  as const },
-  { path: '/categories',   label: 'Categorías',          icon: Tags,            permission: 'category:read' as const },
-  { path: '/promotions',   label: 'Promociones',         icon: Percent,         permission: 'promo:read'    as const },
-  { path: '/storefront',   label: 'Tienda',              icon: Store,           permission: 'promo:read'    as const },
-  { path: '/catalogs',     label: 'Catálogos',           icon: Layers,          permission: 'category:read' as const },
-  { path: '/coupons',      label: 'Cupones',             icon: Ticket,          permission: 'coupon:read'   as const },
-  { path: '/orders',       label: 'Pedidos',             icon: ShoppingCart,    permission: 'order:read'    as const },
-  { path: '/planning',     label: 'Planeación',          icon: ClipboardList,   permission: 'planning:read' as const },
-  { path: '/rma',          label: 'Cambios/Devoluciones',icon: RefreshCw,       permission: 'rma:read'      as const },
-  { path: '/notes',        label: 'Notas',               icon: StickyNote,      permission: 'notes:read'    as const },
-  { path: '/marketplaces', label: 'Marketplaces',        icon: Share2,          permission: 'meta:read'     as const },
-  // 💳 Pagos — permiso correcto: payments:read
-  { path: '/payments',     label: 'Pagos',               icon: CreditCard,      permission: 'payments:read' as const },
-  { path: '/inbox',        label: 'Inbox',               icon: MessageSquare,   permission: 'order:read'    as const },
-  { path: '/coverage',     label: 'Cobertura',           icon: MapPin,          permission: 'coverage:read' as const },
-  { path: '/customers',    label: 'Clientes',            icon: UserCircle,      permission: 'customer:read' as const },
-  {
-    path: '/users', label: 'Usuarios y Roles', icon: Users,
-    anyPermission: ['user:manage', 'role:manage'] as const,
-  },
-  { path: '/audit',        label: 'Auditoría',           icon: FileText,        permission: 'audit:read'    as const },
-  { path: '/settings',     label: 'Configuración',       icon: Settings,        disabled: true, permission: undefined },
-];
+function Tag({ text }: { text: string }) {
+  return (
+    <span className="ml-auto text-[10px] font-medium bg-emerald-100 text-emerald-700 px-1.5 py-0.5 rounded">
+      {text}
+    </span>
+  );
+}
 
-export function SidebarNav() {
-  const location = useLocation();
-  const { hasPermission, hasAnyPermission } = useAuth();
+function SubRow({ item, active }: { item: NavItem; active: boolean }) {
+  if (item.disabled) {
+    return (
+      <div className="flex items-center gap-2 pl-3 pr-2 py-1.5 text-sm text-gray-400 cursor-not-allowed">
+        {item.label}
+        <span className="ml-auto text-[10px] bg-gray-100 text-gray-500 px-1.5 py-0.5 rounded">Pronto</span>
+      </div>
+    );
+  }
+  return (
+    <Link
+      to={item.path}
+      aria-current={active ? 'page' : undefined}
+      className={`flex items-center gap-2 pl-3 pr-2 py-1.5 rounded-md text-sm border-l-2 -ml-px transition-colors ${
+        active
+          ? 'border-emerald-600 text-emerald-700 font-medium'
+          : 'border-transparent text-gray-600 hover:text-gray-900'
+      }`}
+    >
+      {item.label}
+      {item.tag && <Tag text={item.tag} />}
+    </Link>
+  );
+}
+
+function SectionRow({ section, items, pathname }: { section: NavSection; items: NavItem[]; pathname: string }) {
+  const Icon = section.icon;
+  const active = isSectionActive(section, pathname);
+  const single = items.length === 1;
+  const tag = single ? items[0].tag : undefined;
 
   return (
-    <aside className="hidden lg:flex lg:flex-col w-64 bg-white border-r border-gray-200 h-screen sticky top-0">
-      {/* Logo */}
-      <div className="p-6 border-b border-gray-200 flex flex-col items-center">
-        <img src={logo} alt="Las Plebes" className="w-24 h-24 object-contain mb-2" />
-        <h1 className="text-lg font-semibold text-gray-900">Las Plebes</h1>
-        <p className="text-xs text-gray-500 mt-0.5">Dashboard Admin</p>
+    <div>
+      <Link
+        to={sectionHref(items)}
+        aria-current={active && single ? 'page' : undefined}
+        className={`flex items-center gap-3 px-3 py-2 rounded-lg transition-colors ${
+          active ? 'bg-emerald-50 text-emerald-700 font-medium' : 'text-gray-700 hover:bg-gray-100'
+        }`}
+      >
+        <Icon className="w-[18px] h-[18px]" />
+        <span className="text-sm">{section.label}</span>
+        {tag && <Tag text={tag} />}
+      </Link>
+
+      {/* Los subtemas solo se ven en la sección donde estás */}
+      {active && !single && (
+        <div className="ml-[22px] mt-0.5 mb-1.5 border-l border-gray-200 space-y-0.5">
+          {items.map((item) => (
+            <SubRow key={item.path} item={item} active={isItemActive(item, pathname)} />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function SidebarNav() {
+  const { pathname } = useLocation();
+  const { hasPermission, hasAnyPermission } = useAuth();
+  const itemsOf = (s: NavSection) => visibleItems(s, hasPermission, hasAnyPermission);
+  const settingsItems = itemsOf(SETTINGS_SECTION);
+
+  return (
+    <aside className="hidden lg:flex lg:flex-col w-60 bg-white border-r border-gray-200 h-screen sticky top-0">
+      <div className="px-4 py-4 border-b border-gray-200 flex items-center gap-3">
+        <img src={logo} alt="Las Plebes" className="w-10 h-10 object-contain rounded-md" />
+        <div className="min-w-0">
+          <p className="text-sm font-semibold text-gray-900 leading-tight">Las Plebes</p>
+          <p className="text-xs text-gray-500">Dashboard</p>
+        </div>
       </div>
 
-      {/* Menu */}
-      <nav className="flex-1 p-4 space-y-1 overflow-y-auto">
-        {menuItems.map((item) => {
-          if ('anyPermission' in item && item.anyPermission) {
-            if (!hasAnyPermission(item.anyPermission)) return null;
-          } else if (item.permission && !hasPermission(item.permission)) {
-            return null;
-          }
-
-          const Icon     = item.icon;
-          const isActive = location.pathname === item.path || location.pathname.startsWith(item.path + "/");
-
-          if ('disabled' in item && item.disabled) {
-            return (
-              <div
-                key={item.path}
-                className="flex items-center gap-3 px-3 py-2 text-gray-400 rounded-lg cursor-not-allowed"
-              >
-                <Icon className="w-5 h-5" />
-                <span className="text-sm">{item.label}</span>
-                <span className="ml-auto text-xs bg-gray-100 text-gray-500 px-2 py-0.5 rounded">
-                  Pronto
-                </span>
-              </div>
-            );
-          }
-
-          return (
-            <Link
-              key={item.path}
-              to={item.path}
-              className={`flex items-center gap-3 px-3 py-2 rounded-lg transition-colors ${
-                isActive
-                  ? 'bg-emerald-50 text-emerald-700 font-medium'
-                  : 'text-gray-700 hover:bg-gray-100'
-              }`}
-            >
-              <Icon className="w-5 h-5" />
-              <span className="text-sm">{item.label}</span>
-            </Link>
-          );
+      <nav aria-label="Menú principal" className="flex-1 px-3 py-3 overflow-y-auto space-y-0.5">
+        {NAV_SECTIONS.map((section) => {
+          const items = itemsOf(section);
+          if (items.length === 0) return null;
+          return <SectionRow key={section.id} section={section} items={items} pathname={pathname} />;
         })}
+
+        {settingsItems.length > 0 && (
+          <div className="mt-3 pt-3 border-t border-gray-200">
+            <SectionRow section={SETTINGS_SECTION} items={settingsItems} pathname={pathname} />
+          </div>
+        )}
       </nav>
     </aside>
   );

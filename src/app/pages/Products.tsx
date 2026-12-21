@@ -24,6 +24,16 @@ import { exportToCSV, formatDateForCSV, formatMoneyForCSV } from '../utils/csvEx
 import { useEnsureLoaded } from '../hooks/useEnsureLoaded';
 import { RefreshButton } from '../components/RefreshButton';
 import { usePromotions } from '../store/PromotionsContext';
+import { getPublishedProducts } from '../../api/marketplaces';
+
+// "Publicado en": la red es un filtro del catálogo, no otra pantalla
+type PubFilter = 'all' | 'store' | 'meta' | 'off_social';
+const PUB_FILTERS: { id: PubFilter; label: string }[] = [
+  { id: 'all', label: 'Todos' },
+  { id: 'store', label: 'En tienda' },
+  { id: 'meta', label: 'En FB e IG' },
+  { id: 'off_social', label: 'Fuera de redes' },
+];
 
 export function Products() {
   const { products, bulkUpdateStatus, deleteProduct: archiveProduct } = useProductsStore();
@@ -47,6 +57,21 @@ const { categories } = useCategories();
     setShowOutOfStock,
     resetFilters
   } = useProductsQueryParams();
+
+  // Publicado en Meta (catálogo compartido de FB e IG). undefined = sin permiso: no se muestra.
+  const canSeeMeta = hasPermission('meta:read');
+  const [metaIds, setMetaIds] = useState<Set<string> | null>(null);
+  const [pubFilter, setPubFilter] = useState<PubFilter>('all');
+  useEffect(() => {
+    if (!canSeeMeta) return;
+    let alive = true;
+    getPublishedProducts().then((list) => {
+      if (alive) setMetaIds(new Set(list.map((p) => p._id)));
+    });
+    return () => {
+      alive = false;
+    };
+  }, [canSeeMeta]);
 
   // Loading state (simulated)
   const [isLoading, setIsLoading] = useState(false);
@@ -113,7 +138,15 @@ const activeCategories = (categories ?? []).filter(c => c.status === 'ACTIVE');
     const queryWithDebouncedSearch = { ...queryState, q: debouncedQuery };
     
     // Filter products
-    const filtered = filterProducts(products, queryWithDebouncedSearch);
+    const byChannel = (products ?? []).filter((p) => {
+      if (pubFilter === 'all') return true;
+      const inStore = p.status === 'ACTIVE' && !p.isArchived;
+      const inMeta = !!metaIds?.has(p.id);
+      if (pubFilter === 'store') return inStore;
+      if (pubFilter === 'meta') return inMeta;
+      return !inMeta;
+    });
+    const filtered = filterProducts(byChannel, queryWithDebouncedSearch);
     
     // Sort products
     const sorted = sortProducts(filtered, queryState.sort);
@@ -122,7 +155,7 @@ const activeCategories = (categories ?? []).filter(c => c.status === 'ACTIVE');
     const paginated = paginate(sorted, queryState.page, queryState.pageSize);
     
     return { ...paginated, allFiltered: sorted };
-  }, [products, debouncedQuery, queryState.status, queryState.category, queryState.sort, queryState.page, queryState.pageSize, queryState.includeArchived, queryState.showOutOfStock]);
+  }, [products, pubFilter, metaIds, debouncedQuery, queryState.status, queryState.category, queryState.sort, queryState.page, queryState.pageSize, queryState.includeArchived, queryState.showOutOfStock]);
 
   // Calcular total de productos agotados (sin filtros)
   const outOfStockCount = useMemo(() => {
@@ -316,6 +349,29 @@ const category = allCategories.find(c => c.id === product.categoryId);
         isSearching={isSearching}
       />
 
+      {/* Publicado en */}
+      {canSeeMeta && (
+        <div role="group" aria-label="Publicado en" className="flex flex-wrap items-center gap-2">
+          <span className="text-sm text-gray-600 mr-1">Publicado en:</span>
+          {PUB_FILTERS.map((f) => (
+            <button
+              key={f.id}
+              type="button"
+              aria-pressed={pubFilter === f.id}
+              onClick={() => {
+                setPubFilter(f.id);
+                setPage(1);
+              }}
+              className={`min-h-[36px] px-3 rounded-full text-sm font-medium border ${
+                pubFilter === f.id ? 'bg-gray-900 text-white border-gray-900' : 'bg-white text-gray-700 border-gray-200 hover:bg-gray-50'
+              }`}
+            >
+              {f.label}
+            </button>
+          ))}
+        </div>
+      )}
+
       {/* Toggles: Archived & Out of Stock */}
       <div className="flex items-center gap-6">
         <div className="flex items-center gap-2">
@@ -395,6 +451,7 @@ const category = allCategories.find(c => c.id === product.categoryId);
           onClearFilters={resetFilters}
           selectedIds={selectedIds}
           onSelectionChange={setSelectedIds}
+          publishedOnMeta={canSeeMeta ? metaIds : undefined}
         />
       )}
 

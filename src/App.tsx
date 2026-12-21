@@ -74,7 +74,11 @@ import CatalogsPage from "./app/pages/CatalogsPage";
 import { StorefrontProvider } from "./app/store/StorefrontContext";
 import StorefrontHomePage from "./app/pages/StorefrontHomePage";
 import CatalogDetailPage from "./app/pages/CatalogDetailPage";
-import ColorsPage from "./app/pages/ColorsPage"; // ← AGREGADO
+import ColorsPage from "./app/pages/ColorsPage";
+import ChannelsPage from "./app/pages/ChannelsPage"; // MOCKUP
+import CampaignsPage from "./app/pages/CampaignsPage"; // MOCKUP
+import StudioPage from "./app/pages/StudioPage"; // MOCKUP
+import DiscountsPage from "./app/pages/DiscountsPage";
 
 function AppLayout() {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
@@ -82,31 +86,39 @@ function AppLayout() {
 
 
   const getPageTitle = (pathname: string) => {
-    if (pathname === "/dashboard") return "Dashboard";
+    if (pathname === "/dashboard") return "Inicio";
     if (pathname === "/products") return "Productos";
     if (pathname === "/products/new") return "Nuevo Producto";
     if (pathname.includes("/products/") && pathname.includes("/edit"))
       return "Editar Producto";
     if (pathname === "/categories") return "Categorías";
-    if (pathname === "/colors") return "Colores"; // ← AGREGADO
-    if (pathname === "/storefront") return "Tienda";
+    if (pathname === "/colors") return "Colores";
+    if (pathname === "/storefront") return "Tienda en línea";
     if (pathname === "/promotions") return "Promociones";
     if (pathname === "/coupons") return "Cupones";
     if (pathname === "/orders") return "Pedidos";
     if (pathname === "/orders/new") return "Nuevo Pedido";
     if (pathname.includes("/orders/")) return "Detalle de Pedido";
-    if (pathname === "/rma") return "Cambios y Devoluciones";
+    if (pathname === "/rma") return "Devoluciones";
     if (pathname === "/rma/new") return "Nueva Devolución/Cambio";
     if (pathname.includes("/rma/")) return "Detalle RMA";
-    if (pathname === "/coverage") return "Cobertura de Entrega";
+    if (pathname === "/coverage") return "Envíos y cobertura";
     if (pathname === "/customers") return "Clientes";
     if (pathname === "/customers/new") return "Nuevo Cliente";
     if (pathname.includes("/customers/") && pathname.includes("/edit"))
       return "Editar Cliente";
     if (pathname.includes("/customers/")) return "Detalle de Cliente";
-    if (pathname === "/users") return "Usuarios y Roles";
+    if (pathname === "/users") return "Equipo y permisos";
     if (pathname === "/audit") return "Auditoría";
     if (pathname === "/search") return "Resultados de Búsqueda";
+    if (pathname === "/canales") return "Redes sociales";
+    if (pathname === "/campanas") return "Anuncios y difusión";
+    if (pathname === "/estudio") return "Estudio";
+    if (pathname === "/descuentos") return "Descuentos";
+    if (pathname === "/inbox") return "Mensajes";
+    if (pathname === "/payments") return "Pagos";
+    if (pathname === "/planning" || pathname.startsWith("/planning/")) return "Inventario";
+    if (pathname === "/catalogs" || pathname.startsWith("/catalogs/")) return "Colores, tallas y más";
     return "Dashboard";
   };
 
@@ -322,6 +334,18 @@ function AppLayout() {
                 }
               />
               <Route path="/search" element={<SearchResults />} />
+              {/* ── MOCKUP: Canales y Campañas ── */}
+              <Route path="/canales" element={<RequirePermission permission="meta:read"><ChannelsPage /></RequirePermission>} />
+              <Route path="/campanas" element={<RequirePermission permission="meta:read"><CampaignsPage /></RequirePermission>} />
+              <Route
+                path="/descuentos"
+                element={
+                  <RequirePermission anyOf={["promo:read", "coupon:read"]}>
+                    <DiscountsPage />
+                  </RequirePermission>
+                }
+              />
+              <Route path="/estudio" element={<RequirePermission permission="meta:read"><StudioPage /></RequirePermission>} />
               <Route
                 path="/marketplaces"
                 element={
