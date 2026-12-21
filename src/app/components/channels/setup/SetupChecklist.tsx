@@ -40,6 +40,9 @@ export function SetupChecklist({
   // Si cambia el estado (p. ej. tras "revisar"), abre el siguiente pendiente
   useEffect(() => setOpen(firstOpen), [firstOpen]);
 
+  // Un aviso cuenta como listo (funciona), pero se dice aparte para que no pase desapercibido
+  const toReview = steps.filter((st) => st.status === 'warning').length;
+
   return (
     <section className="bg-white rounded-xl border border-gray-200 overflow-hidden">
       <header className="px-4 py-3 border-b border-gray-100">
@@ -63,6 +66,7 @@ export function SetupChecklist({
           </div>
           <span className="text-sm font-medium text-gray-700 whitespace-nowrap">
             {done} de {steps.length} listos
+            {toReview > 0 && <span className="text-amber-700"> · {toReview} por revisar</span>}
           </span>
         </div>
       </header>

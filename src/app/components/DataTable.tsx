@@ -33,9 +33,39 @@ interface DataTableProps {
   onClearFilters?: () => void;
   selectedIds: string[];
   onSelectionChange: (ids: string[]) => void;
+  /** Ids sincronizados al catálogo de Meta (FB e IG comparten catálogo).
+   *  undefined = no se muestra la columna "Publicado en"; null = aún no se sabe. */
+  publishedOnMeta?: Set<string> | null;
 }
 
-export function DataTable({ products, onClearFilters, selectedIds, onSelectionChange }: DataTableProps) {
+/** Chips de "Publicado en": tienda propia y catálogo de Meta */
+function PublishedChips({ product, publishedOnMeta }: { product: Product; publishedOnMeta: Set<string> | null }) {
+  const chip = (label: string, on: boolean, title: string) => (
+    <span
+      title={title}
+      className={`inline-flex items-center text-xs font-medium px-2 py-0.5 rounded-full border ${
+        on ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-white text-gray-400 border-gray-200'
+      }`}
+    >
+      {label}
+    </span>
+  );
+  const inStore = product.status === 'ACTIVE' && !product.isArchived;
+  return (
+    <span className="flex gap-1.5">
+      {chip('Tienda', inStore, inStore ? 'Visible en tu tienda en línea' : 'No visible en tu tienda')}
+      {publishedOnMeta !== null &&
+        chip(
+          'FB e IG',
+          publishedOnMeta.has(product.id),
+          publishedOnMeta.has(product.id) ? 'En tu catálogo de Meta (Facebook e Instagram)' : 'No está en tu catálogo de Meta'
+        )}
+    </span>
+  );
+}
+
+export function DataTable({ products, onClearFilters, selectedIds, onSelectionChange, publishedOnMeta }: DataTableProps) {
+  const showPublished = publishedOnMeta !== undefined;
   const { hasPermission } = useAuth();
   const { archiveProduct, restoreProduct, getById } = useProductsStore();
   const { getById: getCategoryById } = useCategories();
@@ -179,6 +209,11 @@ export function DataTable({ products, onClearFilters, selectedIds, onSelectionCh
                 <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
                   Estado
                 </th>
+                {showPublished && (
+                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                    Publicado en
+                  </th>
+                )}
                 <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
                   Categoría
                 </th>
@@ -240,6 +275,11 @@ const primaryImage = (product.images ?? []).find(img => img.isPrimary) || (produ
                     <td className="px-6 py-4 whitespace-nowrap">
                       <Badge status={product.status} />
                     </td>
+                    {showPublished && (
+                      <td className="px-6 py-4 whitespace-nowrap">
+                        <PublishedChips product={product} publishedOnMeta={publishedOnMeta ?? null} />
+                      </td>
+                    )}
                     <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-600">
                       {getCategoryName(product.categoryId)}
                     </td>
@@ -342,6 +382,11 @@ const primaryImage = (product.images ?? []).find(img => img.isPrimary) || (produ
                       <PriceWithDiscount product={product} />
                       <span className="text-xs text-gray-600">Stock: {product.stock}</span>
                     </div>
+                    {showPublished && (
+                      <div className="mt-2">
+                        <PublishedChips product={product} publishedOnMeta={publishedOnMeta ?? null} />
+                      </div>
+                    )}
                   </div>
                 </div>
                 
