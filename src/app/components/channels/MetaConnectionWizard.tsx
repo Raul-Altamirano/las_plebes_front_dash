@@ -3,7 +3,7 @@
 // Datos de la sección: se piden al entrar y se actualizan con "Actualizar" (carga por sección).
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
-import { Loader2, RefreshCw } from 'lucide-react';
+import { Loader2, RefreshCw, CheckCircle2, AlertTriangle, X } from 'lucide-react';
 import { useToast } from '../../store/ToastContext';
 import { RefreshButton } from '../RefreshButton';
 import { getMetaHealth, refreshInstagram, type MetaHealth, type StepStatus } from '../../../api/channels';
@@ -90,20 +90,60 @@ export function MetaConnectionWizard({ focus }: { focus: ChannelId }) {
     void load();
   }, [load]);
 
-  // Regreso de Meta después de conectar o reconectar
+  // Regreso de Meta después de conectar o reconectar: aviso que se queda hasta cerrarlo
+  const [result, setResult] = useState<null | { tone: 'ok' | 'warn' | 'error'; title: string; text?: string }>(null);
   useEffect(() => {
     const connected = params.get('connected');
     const err = params.get('error');
     if (!connected && !err) return;
-    if (connected === 'true') showToast('success', 'Listo, Facebook quedó conectado.');
-    if (err === 'cancelled') showToast('info', 'Cancelaste la conexión con Facebook.');
-    else if (err === 'plan_limit') showToast('error', 'Tu plan ya no permite más cuentas de Facebook.');
-    else if (err) showToast('error', params.get('message') || 'No se pudo conectar con Facebook. Intenta de nuevo.');
+    const who = params.get('user');
+    const pagesCount = Number(params.get('pages') ?? '-1');
+    if (connected === 'true') {
+      setResult(
+        pagesCount === 0
+          ? {
+              tone: 'warn',
+              title: `Conectaste tu cuenta de Facebook${who ? ` (${who})` : ''}, pero sin páginas`,
+              text: 'No compartiste ninguna página con Xokly. Toca “Reconectar” y, en la ventana de Meta, entra a “Editar acceso” y marca la página de tu tienda.',
+            }
+          : {
+              tone: 'ok',
+              title: `¡Listo! Vinculaste tu cuenta de Facebook${who ? ` (${who})` : ''} con éxito`,
+              text: pagesCount > 0 ? `Compartiste ${pagesCount} página${pagesCount > 1 ? 's' : ''}. Revisa abajo qué falta.` : undefined,
+            },
+      );
+    } else if (err === 'cancelled') {
+      setResult({ tone: 'warn', title: 'Cancelaste la conexión con Facebook', text: 'Cuando quieras, vuelve a intentarlo.' });
+    } else if (err === 'plan_limit') {
+      setResult({ tone: 'error', title: 'Tu plan ya no permite más cuentas de Facebook' });
+    } else if (err) {
+      setResult({ tone: 'error', title: 'No se pudo conectar con Facebook', text: params.get('message') || 'Intenta de nuevo.' });
+    }
     const keep = new URLSearchParams();
     ['red', 'tab'].forEach((k) => params.get(k) && keep.set(k, params.get(k)!));
     setParams(keep, { replace: true });
+    // Facebook agrega "#_=_" al regresar
+    if (window.location.hash === '#_=_') history.replaceState(null, '', window.location.pathname + window.location.search);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const resultBanner = result && (
+    <div
+      role="status"
+      className={`flex items-start gap-3 rounded-xl border px-4 py-3 ${
+        result.tone === 'ok' ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : result.tone === 'warn' ? 'bg-amber-50 border-amber-200 text-amber-900' : 'bg-red-50 border-red-200 text-red-900'
+      }`}
+    >
+      {result.tone === 'ok' ? <CheckCircle2 className="w-5 h-5 shrink-0 mt-0.5" aria-hidden /> : <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5" aria-hidden />}
+      <div className="min-w-0 flex-1">
+        <p className="font-medium">{result.title}</p>
+        {result.text && <p className="text-sm mt-0.5 opacity-90">{result.text}</p>}
+      </div>
+      <button type="button" onClick={() => setResult(null)} aria-label="Cerrar aviso" className="p-1 -m-1 opacity-70 hover:opacity-100">
+        <X className="w-4 h-4" />
+      </button>
+    </div>
+  );
 
   const run = async (key: string, fn: () => Promise<unknown>, okMsg?: string) => {
     setBusy(key);
@@ -447,6 +487,8 @@ export function MetaConnectionWizard({ focus }: { focus: ChannelId }) {
 
   if (!health) {
     return (
+      <div className="space-y-3">
+      {resultBanner}
       <section className="bg-white rounded-xl border border-gray-200 p-6">
         {loading || (!error && !health) ? (
           <div className="space-y-3 animate-pulse" aria-label="Revisando la conexión">
@@ -464,17 +506,21 @@ export function MetaConnectionWizard({ focus }: { focus: ChannelId }) {
           </div>
         )}
       </section>
+      </div>
     );
   }
 
   return (
-    <SetupChecklist
+    <div className="space-y-3">
+      {resultBanner}
+      <SetupChecklist
       title="Conexión con Meta"
       subtitle="Facebook, Instagram y WhatsApp usan la misma conexión."
       accent={accent}
       steps={steps}
       right={<RefreshButton loading={loading} lastFetch={lastFetch} onRefresh={load} />}
-    />
+      />
+    </div>
   );
 }
 
