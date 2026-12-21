@@ -19,6 +19,7 @@ import {
 import { ChannelSwitcher } from '../components/channels/ChannelSwitcher';
 import { ChannelGlyph } from '../components/channels/ChannelGlyph';
 import { ConfirmDialog } from '../components/ConfirmDialog';
+import { MetaConnectionWizard } from '../components/channels/MetaConnectionWizard';
 import { useToast } from '../store/ToastContext';
 import {
   CHANNELS,
@@ -92,7 +93,7 @@ export default function ChannelsPage() {
 
       <ChannelSwitcher value={view} onChange={setView} alerts={alerts} />
 
-      {view !== 'all' && <ChannelBanner channel={view} />}
+      {view !== 'all' && <ChannelBanner channel={view} showAccount={tab !== 'conexion'} />}
 
       {/* Pestañas */}
       <div className="border-b border-gray-200 flex gap-4 overflow-x-auto">
@@ -128,7 +129,8 @@ export default function ChannelsPage() {
 
 // ── Franja "Estás en…" ───────────────────────────────────────
 
-function ChannelBanner({ channel }: { channel: ChannelId }) {
+// showAccount=false en Conexión: ahí manda el estado real del asistente, no el de ejemplo
+function ChannelBanner({ channel, showAccount = true }: { channel: ChannelId; showAccount?: boolean }) {
   const def = CHANNELS[channel];
   const conn = CONNECTIONS[channel];
   return (
@@ -141,7 +143,7 @@ function ChannelBanner({ channel }: { channel: ChannelId }) {
         <p className="text-xs text-gray-500">Estás administrando</p>
         <p className="font-semibold" style={{ color: def.textColor }}>
           {def.name}
-          {conn.connected && <span className="font-normal text-gray-600"> · {conn.account}</span>}
+          {showAccount && conn.connected && <span className="font-normal text-gray-600"> · {conn.account}</span>}
         </p>
       </div>
       <div className="flex gap-2 w-full sm:w-auto">
@@ -671,6 +673,8 @@ function RowAction({
 // ── Una red: conexión ────────────────────────────────────────
 
 function ConnectionPanel({ channel }: { channel: ChannelId }) {
+  // Facebook, Instagram y WhatsApp: asistente real conectado a META-CATALOGS
+  if (channel !== 'tiktok') return <MetaConnectionWizard focus={channel} />;
   const def = CHANNELS[channel];
   const conn = CONNECTIONS[channel];
   const { showToast } = useToast();

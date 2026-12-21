@@ -87,10 +87,15 @@ export interface SetupAccountConfig {
 // OAuth / Connection endpoints
 // ═══════════════════════════════════════════════════════════════
 
-export async function initFacebookOAuth(): Promise<{ authUrl: string }> {
+/** returnTo: pantalla del dash a la que regresa Meta ('/canales' para el asistente de conexión). */
+export async function initFacebookOAuth(returnTo?: '/canales' | '/marketplaces/facebook'): Promise<{ authUrl: string }> {
   const res = await authFetch<any>(
     '/auth/facebook/init',
-    { method: 'POST', label: '[MARKETPLACE] oauthInit' }
+    {
+      method: 'POST',
+      ...(returnTo ? { body: JSON.stringify({ returnTo }) } : {}),
+      label: '[MARKETPLACE] oauthInit',
+    }
   );
   const authUrl = res.authUrl ?? res.data?.authUrl;
   if (!authUrl) {
