@@ -77,6 +77,7 @@ import CatalogDetailPage from "./app/pages/CatalogDetailPage";
 import ColorsPage from "./app/pages/ColorsPage";
 import ChannelsPage from "./app/pages/ChannelsPage"; // MOCKUP
 import CampaignsPage from "./app/pages/CampaignsPage"; // MOCKUP
+import StudioPage from "./app/pages/StudioPage"; // MOCKUP
 
 function AppLayout() {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
@@ -111,6 +112,7 @@ function AppLayout() {
     if (pathname === "/search") return "Resultados de Búsqueda";
     if (pathname === "/canales") return "Redes sociales";
     if (pathname === "/campanas") return "Anuncios y difusión";
+    if (pathname === "/estudio") return "Estudio";
     if (pathname === "/inbox") return "Mensajes";
     if (pathname === "/payments") return "Pagos";
     if (pathname === "/planning" || pathname.startsWith("/planning/")) return "Inventario";
@@ -333,6 +335,7 @@ function AppLayout() {
               {/* ── MOCKUP: Canales y Campañas ── */}
               <Route path="/canales" element={<RequirePermission permission="meta:read"><ChannelsPage /></RequirePermission>} />
               <Route path="/campanas" element={<RequirePermission permission="meta:read"><CampaignsPage /></RequirePermission>} />
+              <Route path="/estudio" element={<RequirePermission permission="meta:read"><StudioPage /></RequirePermission>} />
               <Route
                 path="/marketplaces"
                 element={

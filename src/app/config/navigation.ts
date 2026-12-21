@@ -86,7 +86,7 @@ export const NAV_SECTIONS: NavSection[] = [
     label: 'Marketing',
     icon: Megaphone,
     items: [
-      { path: '/estudio',    label: 'Estudio',             permission: 'meta:read', disabled: true },
+      { path: '/estudio',    label: 'Estudio',             permission: 'meta:read', tag: 'Nuevo' },
       { path: '/campanas',   label: 'Anuncios y difusión', permission: 'meta:read' },
       { path: '/promotions', label: 'Promociones',         permission: 'promo:read' },
       { path: '/coupons',    label: 'Cupones',             permission: 'coupon:read' },
