@@ -5,13 +5,15 @@ import { useAuth } from '../store/AuthContext';
 import { useAudit } from '../store/AuditContext';
 import logo from '../../assets/logo_las_plabes.jpg';
 import {
-  HOME_ITEM,
-  NAV_GROUPS,
-  ADMIN_ITEMS,
+  NAV_SECTIONS,
+  SETTINGS_SECTION,
   isPathActive,
-  groupForPath,
-  canSee,
+  isSectionActive,
+  sectionForPath,
+  visibleItems,
+  sectionHref,
   type NavItem,
+  type NavSection,
 } from '../config/navigation';
 
 interface MobileDrawerNavProps {
@@ -19,13 +21,11 @@ interface MobileDrawerNavProps {
   onClose: () => void;
 }
 
-function MobileRow({ item, active, onClick }: { item: NavItem; active: boolean; onClick: () => void }) {
-  const Icon = item.icon;
+function SubRow({ item, active, onClick }: { item: NavItem; active: boolean; onClick: () => void }) {
   if (item.disabled) {
     return (
-      <div className="flex items-center gap-3 px-3 py-2.5 text-gray-400 rounded-lg">
-        <Icon className="w-5 h-5" />
-        <span className="text-sm">{item.label}</span>
+      <div className="flex items-center gap-2 pl-3 pr-2 min-h-[44px] text-sm text-gray-400">
+        {item.label}
         <span className="ml-auto text-[10px] bg-gray-100 text-gray-500 px-1.5 py-0.5 rounded">Pronto</span>
       </div>
     );
@@ -35,12 +35,11 @@ function MobileRow({ item, active, onClick }: { item: NavItem; active: boolean; 
       to={item.path}
       onClick={onClick}
       aria-current={active ? 'page' : undefined}
-      className={`flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors ${
-        active ? 'bg-emerald-50 text-emerald-700 font-medium' : 'text-gray-700 active:bg-gray-100'
+      className={`flex items-center gap-2 pl-3 pr-2 min-h-[44px] text-sm border-l-2 -ml-px ${
+        active ? 'border-emerald-600 text-emerald-700 font-medium' : 'border-transparent text-gray-600'
       }`}
     >
-      <Icon className="w-5 h-5" />
-      <span className="text-sm">{item.label}</span>
+      {item.label}
       {item.tag && (
         <span className="ml-auto text-[10px] font-medium bg-emerald-100 text-emerald-700 px-1.5 py-0.5 rounded">
           {item.tag}
@@ -51,17 +50,17 @@ function MobileRow({ item, active, onClick }: { item: NavItem; active: boolean; 
 }
 
 export function MobileDrawerNav({ isOpen, onClose }: MobileDrawerNavProps) {
-  const location = useLocation();
+  const { pathname } = useLocation();
   const navigate = useNavigate();
   const { hasPermission, hasAnyPermission, logout, currentUser } = useAuth();
   const { auditLog } = useAudit();
-  const visible = (i: NavItem) => canSee(i, hasPermission, hasAnyPermission);
+  const itemsOf = (s: NavSection) => visibleItems(s, hasPermission, hasAnyPermission);
 
-  // En móvil los grupos se pliegan; se abre solo el de la pantalla actual
-  const [openGroup, setOpenGroup] = useState<string | null>(groupForPath(location.pathname));
+  // Se despliega solo la sección de la pantalla actual; tocar otra la abre
+  const [openId, setOpenId] = useState<string | null>(sectionForPath(pathname));
   useEffect(() => {
-    if (isOpen) setOpenGroup(groupForPath(location.pathname));
-  }, [isOpen, location.pathname]);
+    if (isOpen) setOpenId(sectionForPath(pathname));
+  }, [isOpen, pathname]);
 
   const handleLogout = () => {
     if (currentUser) {
@@ -75,7 +74,53 @@ export function MobileDrawerNav({ isOpen, onClose }: MobileDrawerNavProps) {
     navigate('/login');
   };
 
-  const adminItems = ADMIN_ITEMS.filter(visible);
+  const renderSection = (section: NavSection) => {
+    const items = itemsOf(section);
+    if (items.length === 0) return null;
+    const Icon = section.icon;
+    const active = isSectionActive(section, pathname);
+    const rowClass = `w-full flex items-center gap-3 px-3 min-h-[48px] rounded-lg text-[15px] ${
+      active ? 'bg-emerald-50 text-emerald-700 font-semibold' : 'text-gray-800 font-medium active:bg-gray-100'
+    }`;
+
+    // Una sola pantalla: link directo
+    if (items.length === 1) {
+      return (
+        <Link key={section.id} to={sectionHref(items)} onClick={onClose} className={rowClass}>
+          <Icon className="w-5 h-5" />
+          {section.label}
+          {items[0].tag && (
+            <span className="ml-auto text-[10px] font-medium bg-emerald-100 text-emerald-700 px-1.5 py-0.5 rounded">
+              {items[0].tag}
+            </span>
+          )}
+        </Link>
+      );
+    }
+
+    const expanded = openId === section.id;
+    return (
+      <div key={section.id}>
+        <button
+          type="button"
+          onClick={() => setOpenId(expanded ? null : section.id)}
+          aria-expanded={expanded}
+          className={rowClass}
+        >
+          <Icon className="w-5 h-5" />
+          {section.label}
+          <ChevronDown className={`ml-auto w-4 h-4 transition-transform ${expanded ? 'rotate-180' : ''}`} />
+        </button>
+        {expanded && (
+          <div className="ml-[22px] mb-1 border-l border-gray-200">
+            {items.map((item) => (
+              <SubRow key={item.path} item={item} active={isPathActive(pathname, item.path)} onClick={onClose} />
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  };
 
   return (
     <>
@@ -98,51 +143,10 @@ export function MobileDrawerNav({ isOpen, onClose }: MobileDrawerNavProps) {
           </button>
         </div>
 
-        <nav className="flex-1 px-3 py-3 overflow-y-auto">
-          <MobileRow item={HOME_ITEM} active={isPathActive(location.pathname, HOME_ITEM.path)} onClick={onClose} />
-
-          {NAV_GROUPS.map((group) => {
-            const items = group.items.filter(visible);
-            if (items.length === 0) return null;
-            const GroupIcon = group.icon;
-            const expanded = openGroup === group.id;
-            const hasActive = items.some((i) => isPathActive(location.pathname, i.path));
-            return (
-              <div key={group.id} className="mt-1">
-                <button
-                  type="button"
-                  onClick={() => setOpenGroup(expanded ? null : group.id)}
-                  aria-expanded={expanded}
-                  className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold ${
-                    hasActive ? 'text-emerald-700' : 'text-gray-900'
-                  }`}
-                >
-                  <GroupIcon className="w-5 h-5" />
-                  {group.label}
-                  <ChevronDown className={`ml-auto w-4 h-4 transition-transform ${expanded ? 'rotate-180' : ''}`} />
-                </button>
-                {expanded && (
-                  <div className="ml-4 pl-2 border-l border-gray-200 space-y-0.5 pb-1">
-                    {items.map((item) => (
-                      <MobileRow
-                        key={item.path}
-                        item={item}
-                        active={isPathActive(location.pathname, item.path)}
-                        onClick={onClose}
-                      />
-                    ))}
-                  </div>
-                )}
-              </div>
-            );
-          })}
-
-          {adminItems.length > 0 && (
-            <div className="mt-3 pt-3 border-t border-gray-200 space-y-0.5">
-              {adminItems.map((item) => (
-                <MobileRow key={item.path} item={item} active={isPathActive(location.pathname, item.path)} onClick={onClose} />
-              ))}
-            </div>
+        <nav aria-label="Menú principal" className="flex-1 px-3 py-3 overflow-y-auto space-y-0.5">
+          {NAV_SECTIONS.map(renderSection)}
+          {itemsOf(SETTINGS_SECTION).length > 0 && (
+            <div className="mt-3 pt-3 border-t border-gray-200">{renderSection(SETTINGS_SECTION)}</div>
           )}
         </nav>
 

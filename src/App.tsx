@@ -91,30 +91,30 @@ function AppLayout() {
       return "Editar Producto";
     if (pathname === "/categories") return "Categorías";
     if (pathname === "/colors") return "Colores"; // ← AGREGADO
-    if (pathname === "/storefront") return "Tienda";
+    if (pathname === "/storefront") return "Tienda en línea";
     if (pathname === "/promotions") return "Promociones";
     if (pathname === "/coupons") return "Cupones";
     if (pathname === "/orders") return "Pedidos";
     if (pathname === "/orders/new") return "Nuevo Pedido";
     if (pathname.includes("/orders/")) return "Detalle de Pedido";
-    if (pathname === "/rma") return "Cambios y Devoluciones";
+    if (pathname === "/rma") return "Devoluciones";
     if (pathname === "/rma/new") return "Nueva Devolución/Cambio";
     if (pathname.includes("/rma/")) return "Detalle RMA";
-    if (pathname === "/coverage") return "Cobertura de Entrega";
+    if (pathname === "/coverage") return "Envíos y cobertura";
     if (pathname === "/customers") return "Clientes";
     if (pathname === "/customers/new") return "Nuevo Cliente";
     if (pathname.includes("/customers/") && pathname.includes("/edit"))
       return "Editar Cliente";
     if (pathname.includes("/customers/")) return "Detalle de Cliente";
-    if (pathname === "/users") return "Usuarios y Roles";
+    if (pathname === "/users") return "Equipo y permisos";
     if (pathname === "/audit") return "Auditoría";
     if (pathname === "/search") return "Resultados de Búsqueda";
-    if (pathname === "/canales") return "Canales";
-    if (pathname === "/campanas") return "Campañas";
+    if (pathname === "/canales") return "Redes sociales";
+    if (pathname === "/campanas") return "Anuncios y difusión";
     if (pathname === "/inbox") return "Mensajes";
     if (pathname === "/payments") return "Pagos";
-    if (pathname === "/planning" || pathname.startsWith("/planning/")) return "Planeación";
-    if (pathname === "/catalogs" || pathname.startsWith("/catalogs/")) return "Tallas y más";
+    if (pathname === "/planning" || pathname.startsWith("/planning/")) return "Inventario";
+    if (pathname === "/catalogs" || pathname.startsWith("/catalogs/")) return "Tallas";
     return "Dashboard";
   };
 

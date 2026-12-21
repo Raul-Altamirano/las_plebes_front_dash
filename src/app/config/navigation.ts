@@ -1,37 +1,25 @@
 // src/app/config/navigation.ts
 // Una sola fuente para el menú: la usan SidebarNav (desktop) y MobileDrawerNav (móvil).
-// Antes cada uno tenía su propia lista y el de móvil ya no traía Marketplaces, Pagos, Inbox ni Notas.
+//
+// Menú plano de 7 secciones + Configuración (estilo Shopify/Tiendanube):
+// la red social NO es sección; es filtro dentro de Productos y Mensajes,
+// y Meta (FB, IG, WA) es una sola conexión dentro de Canales.
+// Los subtemas solo se despliegan en la sección donde estás.
 import {
   LayoutDashboard,
+  ShoppingBag,
   Package,
-  Tags,
-  Palette,
-  Percent,
-  Ticket,
-  ShoppingCart,
   UserCircle,
-  Users,
-  Settings,
-  FileText,
-  RefreshCw,
-  MapPin,
   MessageSquare,
-  StickyNote,
-  CreditCard,
-  Layers,
-  ClipboardList,
-  Store,
-  Share2,
   Megaphone,
-  Wallet,
-  Boxes,
+  Store,
+  Settings,
   type LucideIcon,
 } from 'lucide-react';
 
 export type NavItem = {
   path: string;
   label: string;
-  icon: LucideIcon;
   permission?: string;
   anyPermission?: readonly string[];
   disabled?: boolean;
@@ -39,92 +27,111 @@ export type NavItem = {
   tag?: string;
 };
 
-export type NavGroup = {
+export type NavSection = {
   id: string;
   label: string;
   icon: LucideIcon;
+  /** Subtemas. Con uno solo, la sección es un link directo y no se despliega. */
   items: NavItem[];
+  /** Rutas que también cuentan como "estoy en esta sección" (detalle, alta, etc.) */
+  alsoActive?: string[];
 };
 
-/** Inicio va suelto arriba, fuera de los grupos */
-export const HOME_ITEM: NavItem = {
-  path: '/dashboard',
-  label: 'Inicio',
-  icon: LayoutDashboard,
-};
-
-export const NAV_GROUPS: NavGroup[] = [
+export const NAV_SECTIONS: NavSection[] = [
   {
-    id: 'ventas',
-    label: 'Ventas',
-    icon: Wallet,
+    id: 'inicio',
+    label: 'Inicio',
+    icon: LayoutDashboard,
+    items: [{ path: '/dashboard', label: 'Inicio' }],
+  },
+  {
+    id: 'pedidos',
+    label: 'Pedidos',
+    icon: ShoppingBag,
     items: [
-      { path: '/orders',    label: 'Pedidos',              icon: ShoppingCart, permission: 'order:read' },
-      { path: '/payments',  label: 'Pagos',                icon: CreditCard,   permission: 'payments:read' },
-      { path: '/customers', label: 'Clientes',             icon: UserCircle,   permission: 'customer:read' },
-      { path: '/rma',       label: 'Cambios/Devoluciones', icon: RefreshCw,    permission: 'rma:read' },
-      { path: '/coverage',  label: 'Cobertura',            icon: MapPin,       permission: 'coverage:read' },
+      { path: '/orders',   label: 'Pedidos',      permission: 'order:read' },
+      { path: '/payments', label: 'Pagos',        permission: 'payments:read' },
+      { path: '/rma',      label: 'Devoluciones', permission: 'rma:read' },
     ],
   },
   {
-    id: 'catalogo',
-    label: 'Catálogo',
-    icon: Boxes,
+    id: 'productos',
+    label: 'Productos',
+    icon: Package,
     items: [
-      { path: '/products',   label: 'Productos',    icon: Package,       permission: 'product:read' },
-      { path: '/categories', label: 'Categorías',   icon: Tags,          permission: 'category:read' },
-      { path: '/colors',     label: 'Colores',      icon: Palette,       permission: 'product:read' },
-      { path: '/catalogs',   label: 'Tallas y más', icon: Layers,        permission: 'category:read' },
-      { path: '/planning',   label: 'Planeación',   icon: ClipboardList, permission: 'planning:read' },
-      { path: '/promotions', label: 'Promociones',  icon: Percent,       permission: 'promo:read' },
-      { path: '/coupons',    label: 'Cupones',      icon: Ticket,        permission: 'coupon:read' },
+      { path: '/products',   label: 'Productos',  permission: 'product:read' },
+      { path: '/planning',   label: 'Inventario', permission: 'planning:read' },
+      { path: '/categories', label: 'Categorías', permission: 'category:read' },
+      { path: '/colors',     label: 'Colores',    permission: 'product:read' },
+      { path: '/catalogs',   label: 'Tallas',     permission: 'category:read' },
     ],
   },
   {
-    id: 'canales',
-    label: 'Canales',
-    icon: Share2,
+    id: 'clientes',
+    label: 'Clientes',
+    icon: UserCircle,
     items: [
-      { path: '/canales',    label: 'Redes sociales',  icon: Share2, permission: 'meta:read', tag: 'Nuevo' },
-      { path: '/storefront', label: 'Tienda en línea', icon: Store,  permission: 'promo:read' },
+      { path: '/customers', label: 'Clientes', permission: 'customer:read' },
+      { path: '/notes',     label: 'Notas',    permission: 'notes:read' },
     ],
   },
   {
     id: 'mensajes',
     label: 'Mensajes',
     icon: MessageSquare,
+    items: [{ path: '/inbox', label: 'Mensajes', permission: 'order:read' }],
+  },
+  {
+    id: 'marketing',
+    label: 'Marketing',
+    icon: Megaphone,
     items: [
-      { path: '/inbox', label: 'Bandeja',  icon: MessageSquare, permission: 'order:read' },
-      { path: '/notes', label: 'Notas',    icon: StickyNote,    permission: 'notes:read' },
+      { path: '/estudio',    label: 'Estudio',             permission: 'meta:read', disabled: true },
+      { path: '/campanas',   label: 'Anuncios y difusión', permission: 'meta:read' },
+      { path: '/promotions', label: 'Promociones',         permission: 'promo:read' },
+      { path: '/coupons',    label: 'Cupones',             permission: 'coupon:read' },
     ],
   },
   {
-    id: 'campanas',
-    label: 'Campañas',
-    icon: Megaphone,
+    id: 'canales',
+    label: 'Canales',
+    icon: Store,
     items: [
-      { path: '/campanas', label: 'Anuncios y difusión', icon: Megaphone, permission: 'meta:read' },
+      { path: '/canales',    label: 'Redes sociales',  permission: 'meta:read', tag: 'Nuevo' },
+      { path: '/storefront', label: 'Tienda en línea', permission: 'promo:read' },
     ],
+    alsoActive: ['/marketplaces'],
   },
 ];
 
-/** Administración va abajo, separada de las 5 secciones de trabajo */
-export const ADMIN_ITEMS: NavItem[] = [
-  { path: '/users',    label: 'Usuarios y Roles', icon: Users,    anyPermission: ['user:manage', 'role:manage'] },
-  { path: '/audit',    label: 'Auditoría',        icon: FileText, permission: 'audit:read' },
-  { path: '/settings', label: 'Configuración',    icon: Settings, disabled: true },
-];
+/** Configuración va abajo, separada de las secciones de trabajo diario */
+export const SETTINGS_SECTION: NavSection = {
+  id: 'configuracion',
+  label: 'Configuración',
+  icon: Settings,
+  items: [
+    { path: '/users',    label: 'Equipo y permisos',  anyPermission: ['user:manage', 'role:manage'] },
+    { path: '/coverage', label: 'Envíos y cobertura', permission: 'coverage:read' },
+    { path: '/audit',    label: 'Auditoría',          permission: 'audit:read' },
+  ],
+};
+
+export const ALL_SECTIONS: NavSection[] = [...NAV_SECTIONS, SETTINGS_SECTION];
 
 export function isPathActive(current: string, path: string) {
   return current === path || current.startsWith(path + '/');
 }
 
-/** Grupo al que pertenece la ruta actual (para abrirlo solo en móvil) */
-export function groupForPath(current: string): string | null {
-  for (const g of NAV_GROUPS) {
-    if (g.items.some((i) => isPathActive(current, i.path))) return g.id;
-  }
-  return null;
+export function isSectionActive(section: NavSection, current: string) {
+  return (
+    section.items.some((i) => isPathActive(current, i.path)) ||
+    (section.alsoActive ?? []).some((p) => isPathActive(current, p))
+  );
+}
+
+/** Sección de la ruta actual (para desplegarla) */
+export function sectionForPath(current: string): string | null {
+  return ALL_SECTIONS.find((s) => isSectionActive(s, current))?.id ?? null;
 }
 
 export function canSee(
@@ -135,4 +142,18 @@ export function canSee(
   if (item.anyPermission) return hasAnyPermission(item.anyPermission);
   if (item.permission) return hasPermission(item.permission);
   return true;
+}
+
+/** Subtemas que el usuario puede ver; la sección se oculta si no queda ninguno */
+export function visibleItems(
+  section: NavSection,
+  hasPermission: (p: string) => boolean,
+  hasAnyPermission: (p: readonly string[]) => boolean,
+) {
+  return section.items.filter((i) => canSee(i, hasPermission, hasAnyPermission));
+}
+
+/** A dónde lleva tocar la sección: su primer subtema habilitado */
+export function sectionHref(items: NavItem[]) {
+  return (items.find((i) => !i.disabled) ?? items[0])?.path ?? '/dashboard';
 }

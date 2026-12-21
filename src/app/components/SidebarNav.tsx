@@ -2,58 +2,89 @@ import { Link, useLocation } from 'react-router-dom';
 import { useAuth } from '../store/AuthContext';
 import logo from '../../assets/logo_las_plabes.jpg';
 import {
-  HOME_ITEM,
-  NAV_GROUPS,
-  ADMIN_ITEMS,
+  NAV_SECTIONS,
+  SETTINGS_SECTION,
   isPathActive,
-  canSee,
+  isSectionActive,
+  visibleItems,
+  sectionHref,
   type NavItem,
+  type NavSection,
 } from '../config/navigation';
 
-function NavRow({ item, active, onClick }: { item: NavItem; active: boolean; onClick?: () => void }) {
-  const Icon = item.icon;
+function Tag({ text }: { text: string }) {
+  return (
+    <span className="ml-auto text-[10px] font-medium bg-emerald-100 text-emerald-700 px-1.5 py-0.5 rounded">
+      {text}
+    </span>
+  );
+}
 
+function SubRow({ item, active }: { item: NavItem; active: boolean }) {
   if (item.disabled) {
     return (
-      <div className="flex items-center gap-3 px-3 py-1.5 text-gray-400 rounded-lg cursor-not-allowed">
-        <Icon className="w-4 h-4" />
-        <span className="text-sm">{item.label}</span>
+      <div className="flex items-center gap-2 pl-3 pr-2 py-1.5 text-sm text-gray-400 cursor-not-allowed">
+        {item.label}
         <span className="ml-auto text-[10px] bg-gray-100 text-gray-500 px-1.5 py-0.5 rounded">Pronto</span>
       </div>
     );
   }
-
   return (
     <Link
       to={item.path}
-      onClick={onClick}
       aria-current={active ? 'page' : undefined}
-      className={`flex items-center gap-3 px-3 py-1.5 rounded-lg transition-colors ${
-        active ? 'bg-emerald-50 text-emerald-700 font-medium' : 'text-gray-700 hover:bg-gray-100'
+      className={`flex items-center gap-2 pl-3 pr-2 py-1.5 rounded-md text-sm border-l-2 -ml-px transition-colors ${
+        active
+          ? 'border-emerald-600 text-emerald-700 font-medium'
+          : 'border-transparent text-gray-600 hover:text-gray-900'
       }`}
     >
-      <Icon className="w-4 h-4" />
-      <span className="text-sm">{item.label}</span>
-      {item.tag && (
-        <span className="ml-auto text-[10px] font-medium bg-emerald-100 text-emerald-700 px-1.5 py-0.5 rounded">
-          {item.tag}
-        </span>
-      )}
+      {item.label}
+      {item.tag && <Tag text={item.tag} />}
     </Link>
   );
 }
 
-export { NavRow };
+function SectionRow({ section, items, pathname }: { section: NavSection; items: NavItem[]; pathname: string }) {
+  const Icon = section.icon;
+  const active = isSectionActive(section, pathname);
+  const single = items.length === 1;
+  const tag = single ? items[0].tag : undefined;
+
+  return (
+    <div>
+      <Link
+        to={sectionHref(items)}
+        aria-current={active && single ? 'page' : undefined}
+        className={`flex items-center gap-3 px-3 py-2 rounded-lg transition-colors ${
+          active ? 'bg-emerald-50 text-emerald-700 font-medium' : 'text-gray-700 hover:bg-gray-100'
+        }`}
+      >
+        <Icon className="w-[18px] h-[18px]" />
+        <span className="text-sm">{section.label}</span>
+        {tag && <Tag text={tag} />}
+      </Link>
+
+      {/* Los subtemas solo se ven en la sección donde estás */}
+      {active && !single && (
+        <div className="ml-[22px] mt-0.5 mb-1.5 border-l border-gray-200 space-y-0.5">
+          {items.map((item) => (
+            <SubRow key={item.path} item={item} active={isPathActive(pathname, item.path)} />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
 
 export function SidebarNav() {
-  const location = useLocation();
+  const { pathname } = useLocation();
   const { hasPermission, hasAnyPermission } = useAuth();
-  const visible = (i: NavItem) => canSee(i, hasPermission, hasAnyPermission);
-  const adminItems = ADMIN_ITEMS.filter(visible);
+  const itemsOf = (s: NavSection) => visibleItems(s, hasPermission, hasAnyPermission);
+  const settingsItems = itemsOf(SETTINGS_SECTION);
 
   return (
     <aside className="hidden lg:flex lg:flex-col w-60 bg-white border-r border-gray-200 h-screen sticky top-0">
-      {/* Logo compacto: libera espacio para el menú */}
       <div className="px-4 py-4 border-b border-gray-200 flex items-center gap-3">
         <img src={logo} alt="Las Plebes" className="w-10 h-10 object-contain rounded-md" />
         <div className="min-w-0">
@@ -62,32 +93,16 @@ export function SidebarNav() {
         </div>
       </div>
 
-      <nav className="flex-1 px-3 py-3 overflow-y-auto">
-        <NavRow item={HOME_ITEM} active={isPathActive(location.pathname, HOME_ITEM.path)} />
-
-        {NAV_GROUPS.map((group) => {
-          const items = group.items.filter(visible);
+      <nav aria-label="Menú principal" className="flex-1 px-3 py-3 overflow-y-auto space-y-0.5">
+        {NAV_SECTIONS.map((section) => {
+          const items = itemsOf(section);
           if (items.length === 0) return null;
-          return (
-            <div key={group.id} className="mt-3">
-              <p className="px-3 mb-1 text-[11px] font-semibold uppercase tracking-wide text-gray-400">
-                {group.label}
-              </p>
-              <div className="space-y-0.5">
-                {items.map((item) => (
-                  <NavRow key={item.path} item={item} active={isPathActive(location.pathname, item.path)} />
-                ))}
-              </div>
-            </div>
-          );
+          return <SectionRow key={section.id} section={section} items={items} pathname={pathname} />;
         })}
 
-        {/* Administración dentro del scroll: así las 5 secciones caben en pantallas de ~900 px */}
-        {adminItems.length > 0 && (
-          <div className="mt-4 pt-3 border-t border-gray-200 space-y-0.5">
-            {adminItems.map((item) => (
-              <NavRow key={item.path} item={item} active={isPathActive(location.pathname, item.path)} />
-            ))}
+        {settingsItems.length > 0 && (
+          <div className="mt-3 pt-3 border-t border-gray-200">
+            <SectionRow section={SETTINGS_SECTION} items={settingsItems} pathname={pathname} />
           </div>
         )}
       </nav>
