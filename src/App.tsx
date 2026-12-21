@@ -51,8 +51,6 @@ import Login from "./app/pages/Login";
 import { SearchResults } from "./app/pages/SearchResults";
 
 import { MarketplacesProvider } from "./app/store/MarketplacesContext";
-import { Marketplaces } from "./app/pages/Marketplaces";
-import { MarketplaceDetail } from "./app/pages/MarketplaceDetail";
 
 import { InboxProvider } from "./app/store/InboxContext";
 import { Inbox } from "./app/pages/Inbox";
@@ -79,6 +77,19 @@ import ChannelsPage from "./app/pages/ChannelsPage"; // MOCKUP
 import CampaignsPage from "./app/pages/CampaignsPage"; // MOCKUP
 import StudioPage from "./app/pages/StudioPage"; // MOCKUP
 import DiscountsPage from "./app/pages/DiscountsPage";
+
+
+/** La pantalla vieja de Marketplaces dejaba prender varias páginas a la vez; ya la reemplazan
+ *  Canales (conexión) y Productos (Publicado en). Se redirige conservando los parámetros
+ *  del regreso de Meta (?connected=…), que abren el asistente en Canales. */
+function ToCanales() {
+  const { search } = useLocation();
+  const params = new URLSearchParams(search);
+  // tab=conexion mantiene abierto el asistente cuando éste limpia los parámetros del regreso
+  if (params.has('connected') || params.has('error')) params.set('tab', 'conexion');
+  else params.set('vista', 'meta');
+  return <Navigate to={`/canales?${params.toString()}`} replace />;
+}
 
 function AppLayout() {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
@@ -348,19 +359,11 @@ function AppLayout() {
               <Route path="/estudio" element={<RequirePermission permission="meta:read"><StudioPage /></RequirePermission>} />
               <Route
                 path="/marketplaces"
-                element={
-                  <RequirePermission permission="meta:read">
-                    <Marketplaces />
-                  </RequirePermission>
-                }
+                element={<ToCanales />}
               />
               <Route
                 path="/marketplaces/:platform"
-                element={
-                  <RequirePermission permission="meta:read">
-                    <MarketplaceDetail />
-                  </RequirePermission>
-                }
+                element={<ToCanales />}
               />
               <Route
                 path="/inbox"
