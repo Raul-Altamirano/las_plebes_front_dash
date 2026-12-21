@@ -25,6 +25,8 @@ export type NavItem = {
   disabled?: boolean;
   /** Etiqueta chica a la derecha (p. ej. "Nuevo") */
   tag?: string;
+  /** Otras rutas que también marcan este subtema (rutas viejas o pantallas hijas) */
+  match?: string[];
 };
 
 export type NavSection = {
@@ -62,8 +64,7 @@ export const NAV_SECTIONS: NavSection[] = [
       { path: '/products',   label: 'Productos',  permission: 'product:read' },
       { path: '/planning',   label: 'Inventario', permission: 'planning:read' },
       { path: '/categories', label: 'Categorías', permission: 'category:read' },
-      { path: '/colors',     label: 'Colores',    permission: 'product:read' },
-      { path: '/catalogs',   label: 'Tallas',     permission: 'category:read' },
+      { path: '/catalogs',   label: 'Colores, tallas y más', permission: 'category:read', match: ['/colors'] },
     ],
   },
   {
@@ -88,8 +89,7 @@ export const NAV_SECTIONS: NavSection[] = [
     items: [
       { path: '/estudio',    label: 'Estudio',             permission: 'meta:read', tag: 'Nuevo' },
       { path: '/campanas',   label: 'Anuncios y difusión', permission: 'meta:read' },
-      { path: '/promotions', label: 'Promociones',         permission: 'promo:read' },
-      { path: '/coupons',    label: 'Cupones',             permission: 'coupon:read' },
+      { path: '/descuentos', label: 'Descuentos',          anyPermission: ['promo:read', 'coupon:read'], match: ['/promotions', '/coupons'] },
     ],
   },
   {
@@ -122,9 +122,13 @@ export function isPathActive(current: string, path: string) {
   return current === path || current.startsWith(path + '/');
 }
 
+export function isItemActive(item: NavItem, current: string) {
+  return [item.path, ...(item.match ?? [])].some((p) => isPathActive(current, p));
+}
+
 export function isSectionActive(section: NavSection, current: string) {
   return (
-    section.items.some((i) => isPathActive(current, i.path)) ||
+    section.items.some((i) => isItemActive(i, current)) ||
     (section.alsoActive ?? []).some((p) => isPathActive(current, p))
   );
 }

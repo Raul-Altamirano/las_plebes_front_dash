@@ -4,7 +4,7 @@ import logo from '../../assets/logo_las_plabes.jpg';
 import {
   NAV_SECTIONS,
   SETTINGS_SECTION,
-  isPathActive,
+  isItemActive,
   isSectionActive,
   visibleItems,
   sectionHref,
@@ -69,7 +69,7 @@ function SectionRow({ section, items, pathname }: { section: NavSection; items: 
       {active && !single && (
         <div className="ml-[22px] mt-0.5 mb-1.5 border-l border-gray-200 space-y-0.5">
           {items.map((item) => (
-            <SubRow key={item.path} item={item} active={isPathActive(pathname, item.path)} />
+            <SubRow key={item.path} item={item} active={isItemActive(item, pathname)} />
           ))}
         </div>
       )}

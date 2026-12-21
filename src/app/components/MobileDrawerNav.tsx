@@ -7,7 +7,7 @@ import logo from '../../assets/logo_las_plabes.jpg';
 import {
   NAV_SECTIONS,
   SETTINGS_SECTION,
-  isPathActive,
+  isItemActive,
   isSectionActive,
   sectionForPath,
   visibleItems,
@@ -114,7 +114,7 @@ export function MobileDrawerNav({ isOpen, onClose }: MobileDrawerNavProps) {
         {expanded && (
           <div className="ml-[22px] mb-1 border-l border-gray-200">
             {items.map((item) => (
-              <SubRow key={item.path} item={item} active={isPathActive(pathname, item.path)} onClick={onClose} />
+              <SubRow key={item.path} item={item} active={isItemActive(item, pathname)} onClick={onClose} />
             ))}
           </div>
         )}

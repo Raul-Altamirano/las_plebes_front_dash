@@ -70,7 +70,7 @@ export default function CatalogsPage() {
     <div className="space-y-6">
       <div className="flex items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold text-gray-900">Catálogos</h1>
+          <h1 className="text-2xl font-semibold text-gray-900">Colores, tallas y más</h1>
           <p className="text-sm text-gray-500">Listas que usan tus productos y la planeación: colores, tallas, proveedores y características.</p>
         </div>
         <div className="flex items-center gap-2">
