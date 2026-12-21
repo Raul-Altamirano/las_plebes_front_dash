@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "../store/AuthContext";
 import { Button } from "../components/ui/button";
 import { Card } from "../components/ui/card";
@@ -9,6 +9,12 @@ import logo from "../../assets/xokly-logo.jpg";
 export default function Login() {
   const navigate = useNavigate();
   const { login } = useAuth();
+  const [params] = useSearchParams();
+  const expired = params.get("vencida") === "1";
+  // A dónde regresar después de entrar: solo rutas internas del dash
+  const fromParam = params.get("from") ?? "";
+  const returnTo =
+    fromParam.startsWith("/") && !fromParam.startsWith("//") && !fromParam.startsWith("/login") ? fromParam : "/dashboard";
 
   const [tenantId] = useState("lasplebes"); // ✅ hook arriba, fijo
   const [email, setEmail] = useState("");
@@ -41,7 +47,7 @@ export default function Login() {
 await login(email, password, tenantId);
 
 console.log("LOGIN OK -> before nav:", window.location.href);
-navigate("/dashboard", { replace: true });
+navigate(returnTo, { replace: true });
 setTimeout(() => console.log("after nav:", window.location.href), 50);
     } catch (err: any) {
       const code = err?.code || err?.error?.code;
@@ -113,6 +119,13 @@ setTimeout(() => console.log("after nav:", window.location.href), 50);
                 />
               </div>
             </div>
+
+            {expired && !error && (
+              <div role="status" className="flex items-start gap-2 p-3 bg-amber-50 border border-amber-200 rounded-lg">
+                <AlertCircle className="w-5 h-5 text-amber-600 flex-shrink-0 mt-0.5" />
+                <p className="text-sm text-amber-800">Tu sesión venció. Vuelve a entrar y te regresamos a donde estabas.</p>
+              </div>
+            )}
 
             {error && (
               <div className="flex items-start gap-2 p-3 bg-red-50 border border-red-200 rounded-lg">

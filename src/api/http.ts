@@ -27,6 +27,13 @@ export function setToken(token: string | null) {
   else localStorage.setItem(LS_TOKEN, token);
 }
 
+// Sesión vencida: cualquier 401 de una petición que sí llevaba token avisa aquí una sola vez
+// (AuthContext registra el manejador: cierra la sesión y manda al login).
+let onUnauthorized: (() => void) | null = null;
+export function setUnauthorizedHandler(fn: (() => void) | null) {
+  onUnauthorized = fn;
+}
+
 type ApiFetchOptions = RequestInit & {
   auth?: boolean;
   tenant?: string;
@@ -176,6 +183,8 @@ export function createApiClient(rawBase: string) {
         _req: { method, url, path, tenant: tenantId, hasAuth: auth, requestId },
       };
       console.warn(`API ✗ ${res.status} ${method} ${path}${opts.label ? ` [${opts.label}]` : ""}: ${message}`, err.details ?? "");
+      // 401 con token = la sesión ya no sirve. El login con contraseña equivocada no cuenta (va sin token).
+      if (res.status === 401 && auth && token && !/\/auth\/(login|refresh)/.test(path)) onUnauthorized?.();
       throw err;
     }
 
