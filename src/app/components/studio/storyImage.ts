@@ -1,14 +1,22 @@
 // Arma la historia "Producto con precio" en el navegador: 1080 × 1920, JPG.
 // El texto va impreso porque la API de Instagram no permite stickers.
-// Lo importante queda entre y=250 y y=1580: arriba y abajo la app encima su propia interfaz.
+// Lo importante queda entre TOP y BOTTOM: arriba y abajo la app encima su propia interfaz.
+// Dos estilos: "card" (tarjeta sobre el fondo de la foto) y "panel" (oscuro hasta abajo).
 
 export const STORY_W = 1080;
 export const STORY_H = 1920;
 const FONT = '"Helvetica Neue", Helvetica, Arial, sans-serif';
 const MARGIN = 84;
-const PHOTO = { y: 230, h: 960 };
+const TOP = 250;
+const BOTTOM = 1670;
+const DARK = "20,16,14";
 
-export interface StoryContent { title: string; price: string; whatsapp: boolean }
+export type StoryStyle = "card" | "panel";
+export interface StoryContent {
+  title: string; price: string; whatsapp: boolean; style: StoryStyle;
+  /** Va arriba: "@tienda". null = no se muestra */
+  handle: string | null;
+}
 
 /** Baja la foto con CORS. `reload` evita la copia en caché de los <img>, que no trae el permiso. */
 export async function loadPhoto(url: string): Promise<ImageBitmap> {
@@ -34,10 +42,10 @@ function extendEdge(ctx: CanvasRenderingContext2D, img: ImageBitmap, strip: numb
 }
 
 /** La foto completa, sin recortar, y su fondo extendido hasta llenar la historia. */
-function drawPhoto(ctx: CanvasRenderingContext2D, img: ImageBitmap) {
-  const s = Math.min(STORY_W / img.width, PHOTO.h / img.height);
+function drawPhoto(ctx: CanvasRenderingContext2D, img: ImageBitmap, area: { y: number; h: number }) {
+  const s = Math.min(STORY_W / img.width, area.h / img.height);
   const w = Math.round(img.width * s), h = Math.round(img.height * s);
-  const x = Math.round((STORY_W - w) / 2), y = Math.round(PHOTO.y + (PHOTO.h - h) / 2);
+  const x = Math.round((STORY_W - w) / 2), y = Math.round(area.y + (area.h - h) / 2);
   const ex = Math.max(1, img.width * 0.02), ey = Math.max(1, img.height * 0.02);
   // Arriba y abajo a todo lo ancho; a los lados solo si la foto es angosta
   extendEdge(ctx, img, [0, 0, img.width, ey], 4, 1, [0, 0, STORY_W, y + 1]);
@@ -71,50 +79,70 @@ function fitTitle(ctx: CanvasRenderingContext2D, text: string, maxW: number) {
   }
 }
 
-export function drawStory(canvas: HTMLCanvasElement, img: ImageBitmap | null, c: StoryContent) {
-  canvas.width = STORY_W; canvas.height = STORY_H;
+/** `scale` < 1 dibuja una miniatura con el mismo acomodo. */
+export function drawStory(canvas: HTMLCanvasElement, img: ImageBitmap | null, c: StoryContent, scale = 1) {
+  canvas.width = Math.round(STORY_W * scale); canvas.height = Math.round(STORY_H * scale);
   const ctx = canvas.getContext("2d")!;
+  ctx.scale(scale, scale);
   ctx.fillStyle = "#e7e5e4";
   ctx.fillRect(0, 0, STORY_W, STORY_H);
-
-  if (img) drawPhoto(ctx, img);
-
-  // Panel oscuro para que el texto se lea sobre cualquier foto
-  const g = ctx.createLinearGradient(0, 1090, 0, 1290);
-  g.addColorStop(0, "rgba(20,16,14,0)");
-  g.addColorStop(1, "rgba(20,16,14,0.94)");
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 1090, STORY_W, 200);
-  ctx.fillStyle = "rgba(20,16,14,0.94)";
-  ctx.fillRect(0, 1290, STORY_W, STORY_H - 1290);
-
   ctx.textBaseline = "alphabetic";
   ctx.textAlign = "left";
   const maxW = STORY_W - MARGIN * 2;
 
-  // De abajo hacia arriba: botón, precio, título
-  let y = 1580;
-  if (c.whatsapp) {
-    ctx.font = `700 42px ${FONT}`;
-    const label = "Pídelo por WhatsApp";
-    const w = ctx.measureText(label).width + 88;
+  // 1. Acomodo de abajo hacia arriba: botón, precio, título
+  const buttonY = BOTTOM - (c.style === "card" ? 48 : 0);
+  const priceY = buttonY - (c.whatsapp ? 136 : 0);
+  const titleY = priceY - (c.price ? 118 : 0);
+  const title = c.title.trim() ? fitTitle(ctx, c.title, maxW) : null;
+  const textTop = title
+    ? titleY - (title.lines.length - 1) * title.size * 1.12 - title.size * 0.76
+    : priceY - 80;
+  const darkTop = Math.round(textTop - (c.style === "card" ? 52 : 24));
+
+  // 2. Foto: ocupa lo que dejan libre el @ y el texto
+  const photoY = c.handle ? TOP + 84 : TOP;
+  if (img) drawPhoto(ctx, img, { y: photoY, h: (c.style === "card" ? darkTop - 20 : darkTop - 70) - photoY });
+
+  // 3. Fondo oscuro para que el texto se lea sobre cualquier foto
+  if (c.style === "card") {
+    ctx.fillStyle = `rgba(${DARK},0.92)`;
+    ctx.beginPath(); ctx.roundRect(44, darkTop, STORY_W - 88, BOTTOM - darkTop, 44); ctx.fill();
+  } else {
+    const g = ctx.createLinearGradient(0, darkTop - 180, 0, darkTop);
+    g.addColorStop(0, `rgba(${DARK},0)`);
+    g.addColorStop(1, `rgba(${DARK},0.94)`);
+    ctx.fillStyle = g;
+    ctx.fillRect(0, darkTop - 180, STORY_W, STORY_H - darkTop + 180);
+  }
+
+  // 4. Textos
+  if (c.handle) {
+    let size = 38;
+    do ctx.font = `700 ${size}px ${FONT}`; while (ctx.measureText(c.handle).width > maxW - 64 && (size -= 2) > 20);
+    const w = Math.min(maxW, ctx.measureText(c.handle).width + 64);
+    ctx.fillStyle = `rgba(${DARK},0.78)`;
+    ctx.beginPath(); ctx.roundRect(MARGIN, TOP, w, 68, 34); ctx.fill();
     ctx.fillStyle = "#ffffff";
-    ctx.beginPath(); ctx.roundRect(MARGIN, y - 92, w, 92, 46); ctx.fill();
-    ctx.fillStyle = "#171412";
-    ctx.fillText(label, MARGIN + 44, y - 31);
-    y -= 92 + 44;
+    ctx.fillText(c.handle, MARGIN + 32, TOP + 47, maxW - 64);
+  }
+  if (title) {
+    ctx.font = `700 ${title.size}px ${FONT}`;
+    ctx.fillStyle = "#ece7e2";
+    [...title.lines].reverse().forEach((l, i) => ctx.fillText(l, MARGIN, titleY - i * title.size * 1.12));
   }
   if (c.price) {
     ctx.font = `800 104px ${FONT}`;
     ctx.fillStyle = "#ffffff";
-    ctx.fillText(c.price, MARGIN, y, maxW);
-    y -= 104 + 14;
+    ctx.fillText(c.price, MARGIN, priceY, maxW);
   }
-  if (c.title.trim()) {
-    const t = fitTitle(ctx, c.title, maxW);
-    ctx.font = `700 ${t.size}px ${FONT}`;
-    ctx.fillStyle = "#ece7e2";
-    [...t.lines].reverse().forEach((l, i) => ctx.fillText(l, MARGIN, y - i * t.size * 1.12));
+  if (c.whatsapp) {
+    ctx.font = `700 42px ${FONT}`;
+    const label = "Pídelo por WhatsApp";
+    ctx.fillStyle = "#ffffff";
+    ctx.beginPath(); ctx.roundRect(MARGIN, buttonY - 92, ctx.measureText(label).width + 88, 92, 46); ctx.fill();
+    ctx.fillStyle = "#171412";
+    ctx.fillText(label, MARGIN + 44, buttonY - 31);
   }
 }
 
