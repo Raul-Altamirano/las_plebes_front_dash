@@ -1,12 +1,14 @@
 // Asistente de conexión con Meta (Facebook, Instagram y WhatsApp) para Canales → Conexión.
 // Lee el estado real de la tienda (GET /api/v1/channels/meta/health) y guía paso a paso.
-// Datos de la sección: se piden al entrar y se actualizan con "Actualizar" (carga por sección).
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+// Datos de la sección: se piden una vez (los comparte con Canales y el Estudio) y se actualizan con "Actualizar".
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
 import { Loader2, RefreshCw, CheckCircle2, AlertTriangle, X } from 'lucide-react';
 import { useToast } from '../../store/ToastContext';
+import { useMetaConnection } from '../../store/MetaConnectionContext';
+import { useEnsureLoaded } from '../../hooks/useEnsureLoaded';
 import { RefreshButton } from '../RefreshButton';
-import { getMetaHealth, refreshInstagram, type MetaHealth, type StepStatus } from '../../../api/channels';
+import { refreshInstagram, type StepStatus } from '../../../api/channels';
 import { initFacebookOAuth, toggleFacebookPage, selectPageCatalog, refreshPageCatalogs } from '../../../api/marketplaces';
 import { CHANNELS, type ChannelId } from '../../config/channels';
 import { ChannelGlyph } from './ChannelGlyph';
@@ -62,33 +64,14 @@ function Note({ children, tone = 'gray' }: { children: ReactNode; tone?: 'gray' 
 export function MetaConnectionWizard({ focus }: { focus: ChannelId }) {
   const { showToast } = useToast();
   const [params, setParams] = useSearchParams();
-  const [health, setHealth] = useState<MetaHealth | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [lastFetch, setLastFetch] = useState<number | null>(null);
+  const { health, status, error, lastFetch, refresh: load, ensureLoaded } = useMetaConnection();
+  useEnsureLoaded(ensureLoaded);
+  const loading = status === 'loading';
   const [busy, setBusy] = useState<string | null>(null);
   const [pickPage, setPickPage] = useState<string | null>(null);
   const [pickCatalog, setPickCatalog] = useState<string | null>(null);
 
   const accent = CHANNELS[focus].color === '#25D366' ? '#0F7A3D' : CHANNELS[focus].color;
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const h = await getMetaHealth();
-      setHealth(h);
-      setLastFetch(Date.now());
-    } catch (e: any) {
-      setError(e?.message || 'No pudimos revisar la conexión');
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
 
   // Regreso de Meta después de conectar o reconectar: aviso que se queda hasta cerrarlo
   const [result, setResult] = useState<null | { tone: 'ok' | 'warn' | 'error'; title: string; text?: string }>(null);

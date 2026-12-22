@@ -1,10 +1,12 @@
 // Estudio › Publicadas: historias publicadas, cómo está cada red y cuánto le queda. Sin métricas todavía.
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ExternalLink, ImageOff, Loader2 } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../ui/dialog";
 import { RefreshButton } from "../RefreshButton";
 import { PublishDialog, type Destination } from "./PublishDialog";
-import { getStoryPost, listStories, type PublishedNetwork, type PublishedRange, type PublishedStory, type StoryNetwork } from "../../../api/studio.api";
+import { usePublishedStories } from "../../store/PublishedStoriesContext";
+import { isLive, stateOf, type NetState } from "./storyState";
+import { getStoryPost, type PublishedNetwork, type PublishedRange, type PublishedStory, type StoryNetwork } from "../../../api/studio.api";
 
 const NETS: { id: StoryNetwork; label: string }[] = [{ id: "ig", label: "Instagram" }, { id: "fb", label: "Facebook" }];
 const RANGES: { id: PublishedRange; label: string }[] = [{ id: "live", label: "En vivo" }, { id: "7d", label: "Últimos 7 días" }, { id: "all", label: "Todas" }];
@@ -13,7 +15,6 @@ const HOUR = 3_600_000;
 const POLL_MS = 3000;
 const POLL_MAX = 20;
 
-type NetState = "live" | "expired" | "removed" | "failed" | "unknown" | "pending";
 const LOOK: Record<NetState, { dot: string; text: string }> = {
   live: { dot: "bg-emerald-600", text: "text-emerald-800" },
   expired: { dot: "bg-gray-400", text: "text-gray-600" },
@@ -22,13 +23,6 @@ const LOOK: Record<NetState, { dot: string; text: string }> = {
   unknown: { dot: "bg-amber-500", text: "text-amber-800" },
   pending: { dot: "bg-blue-500", text: "text-blue-700" },
 };
-
-function stateOf(n: PublishedNetwork, now: number): NetState {
-  if (n.status === "failed" || n.status === "unknown") return n.status;
-  if (n.status !== "published") return "pending";
-  if (n.expiresAt && Date.parse(n.expiresAt) <= now) return "expired";
-  return n.removedAt ? "removed" : "live";
-}
 
 function left(iso: string | null, now: number) {
   const min = iso ? Math.max(1, Math.round((Date.parse(iso) - now) / 60_000)) : 0;
@@ -79,57 +73,37 @@ function NetLine({ label, net, now }: { label: string; net: PublishedNetwork; no
 
 interface Pending { story: PublishedStory; networks: StoryNetwork[]; retryOf?: string; notice?: string }
 
-export function PublishedStories({ destination, canPublish, onEdit, onLiveCount, onCreate }: {
+export function PublishedStories({ destination, canPublish, now, onEdit, onCreate }: {
   destination: Destination | null; canPublish: boolean;
-  onEdit: (productId: string) => void; onLiveCount: (n: number) => void; onCreate: () => void;
+  /** Hora actual, avanza sola: de ahí salen las cuentas regresivas */
+  now: number;
+  onEdit: (productId: string) => void; onCreate: () => void;
 }) {
   const [range, setRange] = useState<PublishedRange>("7d");
-  const [items, setItems] = useState<PublishedStory[]>([]);
-  const [liveCount, setLiveCount] = useState<number | null>(null);
-  const [next, setNext] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [lastFetch, setLastFetch] = useState<number | null>(null);
+  const { lists, liveCount: countLive, ensureLoaded, refresh, loadMore } = usePublishedStories();
+  const { next, loading, error, lastFetch } = lists[range];
+  const items = range === "live" ? lists.live.items.filter((s) => isLive(s, now)) : lists[range].items;
+  const liveCount = countLive(now);
   const [selected, setSelected] = useState<string | null>(null);
   const [sheet, setSheet] = useState(false); // detalle en móvil
   const [toPublish, setToPublish] = useState<Pending | null>(null);
-  const [now, setNow] = useState(Date.now);
-  const request = useRef(0);
   const polls = useRef(0);
 
-  useEffect(() => { const id = setInterval(() => setNow(Date.now()), 30_000); return () => clearInterval(id); }, []);
-
-  const load = useCallback(async (before?: string | null, silent = false) => {
-    const mine = ++request.current; // si cambian de filtro a media carga, gana la última
-    if (!silent) setLoading(true);
-    setError(null);
-    try {
-      const r = await listStories(range, before);
-      if (mine !== request.current) return;
-      setItems((old) => (before ? [...old, ...r.items.filter((i) => !old.some((o) => o.id === i.id))] : r.items));
-      setNext(r.nextBefore); setLiveCount(r.liveCount); onLiveCount(r.liveCount);
-      setNow(Date.now()); setLastFetch(Date.now());
-    } catch (e: any) {
-      if (mine === request.current) setError(e?.message ?? "No se pudieron cargar tus historias.");
-    } finally {
-      if (mine === request.current) setLoading(false);
-    }
-  }, [range, onLiveCount]);
-
-  useEffect(() => { setItems([]); setNext(null); polls.current = 0; void load(); return () => { request.current++; }; }, [load]);
+  // La primera vez que se abre cada filtro; después, con "Actualizar"
+  useEffect(() => { polls.current = 0; ensureLoaded(range); }, [range, ensureLoaded]);
 
   // Las que siguen "Publicando…" se consultan hasta que terminen (así Instagram termina de salir)
   useEffect(() => {
-    const ids = [...new Set(items.flatMap((s) => present(s).filter((n) => stateOf(n.net, Date.now()) === "pending").map((n) => n.net.postId)))];
+    const ids = [...new Set(lists[range].items.flatMap((s) => present(s).filter((n) => stateOf(n.net, Date.now()) === "pending").map((n) => n.net.postId)))];
     if (!ids.length || !canPublish || toPublish || polls.current >= POLL_MAX) return;
     let current = true; // si cambian de filtro mientras se consulta, no recarga el anterior
     const id = setTimeout(async () => {
       polls.current++;
       await Promise.allSettled(ids.map(getStoryPost));
-      if (current) void load(null, true);
+      if (current) void refresh(range, true);
     }, POLL_MS);
     return () => { current = false; clearTimeout(id); };
-  }, [items, canPublish, toPublish, load]);
+  }, [lists, range, canPublish, toPublish, refresh]);
 
   const story = items.find((s) => s.id === selected) ?? items[0] ?? null;
 
@@ -207,17 +181,17 @@ export function PublishedStories({ destination, canPublish, onEdit, onLiveCount,
             </button>
           ))}
         </div>
-        <RefreshButton loading={loading} lastFetch={lastFetch} onRefresh={() => { polls.current = 0; return load(); }} />
+        <RefreshButton loading={loading} lastFetch={lastFetch} onRefresh={() => { polls.current = 0; return refresh(range); }} />
       </div>
 
       {error && (
         <p role="alert" className="text-sm text-red-700 bg-red-50 rounded-lg px-3 py-2">
-          {error} <button type="button" onClick={() => void load()} className="font-semibold underline">Reintentar</button>
+          {error} <button type="button" onClick={() => void refresh(range)} className="font-semibold underline">Reintentar</button>
         </p>
       )}
 
       {items.length === 0 ? (
-        loading ? <p className="flex items-center gap-2 py-10 justify-center text-sm text-gray-600"><Loader2 className="w-4 h-4 animate-spin" />Cargando tus historias…</p>
+        loading || (!lastFetch && !error) ? <p className="flex items-center gap-2 py-10 justify-center text-sm text-gray-600"><Loader2 className="w-4 h-4 animate-spin" />Cargando tus historias…</p>
         : !error && (
           <div className="bg-white border border-gray-200 rounded-xl py-12 px-6 text-center space-y-3">
             <p className="text-sm text-gray-600">{range === "live" ? "No tienes historias en vivo." : range === "7d" ? "No publicaste historias en los últimos 7 días." : "Todavía no has publicado historias."}</p>
@@ -242,7 +216,7 @@ export function PublishedStories({ destination, canPublish, onEdit, onLiveCount,
                 </li>
               ))}
             </ul>
-            {next && <button type="button" disabled={loading} onClick={() => void load(next)} className="w-full min-h-[44px] rounded-lg border border-gray-200 bg-white text-sm font-semibold text-gray-700 disabled:opacity-50">{loading ? "Cargando…" : "Ver más"}</button>}
+            {next && <button type="button" disabled={loading} onClick={() => void loadMore(range)} className="w-full min-h-[44px] rounded-lg border border-gray-200 bg-white text-sm font-semibold text-gray-700 disabled:opacity-50">{loading ? "Cargando…" : "Ver más"}</button>}
           </div>
           {story && <section aria-label="Detalle" className="hidden lg:block sticky top-4 bg-white border border-gray-200 rounded-xl p-4">{detail(story)}</section>}
         </div>
@@ -259,7 +233,7 @@ export function PublishedStories({ destination, canPublish, onEdit, onLiveCount,
       </Dialog>
 
       {destination && toPublish && (
-        <PublishDialog open onClose={() => { setToPublish(null); polls.current = 0; void load(null, true); }}
+        <PublishDialog open onClose={() => { setToPublish(null); polls.current = 0; ensureLoaded(range); }}
           image={toPublish.story.imageUrl} networks={toPublish.networks} destination={destination}
           product={toPublish.story.product?.id ? { id: toPublish.story.product.id, name: nameOf(toPublish.story) } : null}
           price={toPublish.story.price} template={toPublish.story.template ?? undefined} retryOf={toPublish.retryOf} notice={toPublish.notice} />

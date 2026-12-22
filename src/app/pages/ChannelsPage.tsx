@@ -6,12 +6,14 @@
 // El asistente de conexión se abre en esta misma ruta con ?vista=meta.
 // Meta regresa del OAuth con ?connected=…&red=facebook&tab=conexion (o ?error=…):
 // esos parámetros también abren el asistente, para no tocar el backend.
-import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { ArrowLeft, CheckCircle2, AlertTriangle, CircleDot, Clock, ChevronRight, RefreshCw } from 'lucide-react';
 import { ChannelGlyph } from '../components/channels/ChannelGlyph';
 import { MetaConnectionWizard } from '../components/channels/MetaConnectionWizard';
-import { getMetaHealth, type MetaHealth, type StepStatus } from '../../api/channels';
+import { RefreshButton } from '../components/RefreshButton';
+import { useMetaConnection } from '../store/MetaConnectionContext';
+import { useEnsureLoaded } from '../hooks/useEnsureLoaded';
+import type { StepStatus } from '../../api/channels';
 import type { ChannelId } from '../mockups/channels.mock';
 
 const FOCUSABLE: ChannelId[] = ['facebook', 'instagram', 'whatsapp'];
@@ -85,19 +87,10 @@ function worst(...s: StepStatus[]): StepStatus {
 }
 
 function MetaCard({ onOpen }: { onOpen: (red?: ChannelId) => void }) {
-  const [health, setHealth] = useState<MetaHealth | null>(null);
-  const [failed, setFailed] = useState(false);
-  const [loading, setLoading] = useState(true);
-
-  const load = () => {
-    setLoading(true);
-    setFailed(false);
-    getMetaHealth()
-      .then(setHealth)
-      .catch(() => setFailed(true))
-      .finally(() => setLoading(false));
-  };
-  useEffect(load, []);
+  const { health, status, lastFetch, refresh, ensureLoaded } = useMetaConnection();
+  useEnsureLoaded(ensureLoaded);
+  const failed = status === 'error';
+  const loading = !health && !failed; // al actualizar se queda lo que ya se veía
 
   const s = health?.steps;
   const rows: { id: ChannelId; name: string; detail: string; status: StepStatus }[] = s
@@ -160,22 +153,25 @@ function MetaCard({ onOpen }: { onOpen: (red?: ChannelId) => void }) {
       {!loading && failed && (
         <div className="rounded-lg bg-gray-50 p-3 text-sm text-gray-700 flex items-center gap-3">
           No pudimos revisar la conexión.
-          <button type="button" onClick={load} className="ml-auto inline-flex items-center gap-1.5 font-semibold text-gray-900">
+          <button type="button" onClick={() => void refresh()} className="ml-auto inline-flex items-center gap-1.5 font-semibold text-gray-900">
             <RefreshCw className="w-4 h-4" /> Reintentar
           </button>
         </div>
       )}
 
-      {!loading && health && (
+      {health && (
         <>
           <div className="space-y-1.5">
             <div className="h-2 rounded-full bg-gray-100 overflow-hidden">
               <div className="h-full bg-emerald-600 rounded-full" style={{ width: `${pct}%` }} />
             </div>
-            <p className="text-xs text-gray-600">
-              {health.done} de {health.total} listos
-              {toReview > 0 && ` · ${toReview} por revisar`}
-            </p>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs text-gray-600">
+                {health.done} de {health.total} listos
+                {toReview > 0 && ` · ${toReview} por revisar`}
+              </p>
+              <RefreshButton status={status} lastFetch={lastFetch} onRefresh={refresh} />
+            </div>
           </div>
 
           <ul className="divide-y divide-gray-100 -mx-1">

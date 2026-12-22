@@ -6,10 +6,9 @@
 // Reglas de la API:
 // - IG historias: sin stickers → el texto va impreso en la imagen; sin colaboradores ni ubicación.
 // - TikTok: no hay historias por API.
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { ArrowLeft, Check, ChevronLeft, Loader2 } from "lucide-react";
-import { getMetaHealth } from "../../api/channels";
 import type { StoryNetwork } from "../../api/studio.api";
 import { PublishDialog, type Destination } from "../components/studio/PublishDialog";
 import { PublishedStories } from "../components/studio/PublishedStories";
@@ -17,7 +16,11 @@ import { drawStory, loadPhoto, toJpg, type StoryStyle } from "../components/stud
 import { PhotoGrid, ProductList, pesos } from "../components/storefront/PhotoPicker";
 import { Thumb } from "../components/planning/Thumb";
 import { useAuth } from "../store/AuthContext";
+import { useMetaConnection } from "../store/MetaConnectionContext";
 import { useProducts } from "../store/ProductsContext";
+import { usePublishedStories } from "../store/PublishedStoriesContext";
+import { useEnsureLoaded } from "../hooks/useEnsureLoaded";
+import { RefreshButton } from "../components/RefreshButton";
 import { productPhotos, storePrice } from "../types/storefront";
 import type { Product } from "../types/product";
 
@@ -53,7 +56,9 @@ export default function StudioPage() {
   // Crear se monta al visitarla y se queda (no se pierde lo armado); Publicadas se pide cada vez que se abre
   const [createSeen, setCreateSeen] = useState(tab === "crear");
   useEffect(() => { if (tab === "crear") setCreateSeen(true); }, [tab]);
-  const [liveCount, setLiveCount] = useState<number | null>(null);
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => { setNow(Date.now()); const id = setInterval(() => setNow(Date.now()), 30_000); return () => clearInterval(id); }, [tab]);
+  const liveCount = usePublishedStories().liveCount(now);
 
   const [product, setProduct] = useState<Product | null>(null);
   const [photo, setPhoto] = useState<string | null>(null);
@@ -65,9 +70,19 @@ export default function StudioPage() {
   const [wanted, setWanted] = useState<Record<StoryNetwork, boolean>>({ ig: true, fb: true });
   const [step, setStep] = useState(0); // solo móvil
 
-  const [dest, setDest] = useState<Destination | null>(null);
-  const [destError, setDestError] = useState<string | null>(null);
-  const [destLoading, setDestLoading] = useState(true);
+  // A dónde se publica: la conexión de Meta, compartida con Canales
+  const meta = useMetaConnection();
+  useEnsureLoaded(meta.ensureLoaded);
+  const dest = useMemo<Destination | null>(() => {
+    const steps = meta.health?.steps;
+    if (!steps || steps.pagina.status !== "ok" || !steps.pagina.pageId) return null;
+    return {
+      pageId: steps.pagina.pageId, pageName: steps.pagina.pageName ?? "Tu página",
+      igUsername: steps.instagram.status === "ok" ? steps.instagram.username ?? null : null,
+    };
+  }, [meta.health]);
+  const destError = meta.error ?? (meta.health && !dest ? "No hay una página de Facebook lista para publicar." : null);
+  const destLoading = !dest && !destError;
 
   const [img, setImg] = useState<ImageBitmap | null>(null);
   const [imgError, setImgError] = useState<string | null>(null);
@@ -75,22 +90,6 @@ export default function StudioPage() {
   const [preparing, setPreparing] = useState(false);
   const canvas = useRef<HTMLCanvasElement>(null);
   const thumbs = useRef<Partial<Record<StoryStyle, HTMLCanvasElement | null>>>({});
-
-  // ── A dónde se publica ──
-  const loadDestination = useCallback(async () => {
-    setDestLoading(true); setDestError(null);
-    try {
-      const { steps } = await getMetaHealth();
-      if (steps.pagina.status !== "ok" || !steps.pagina.pageId) { setDest(null); setDestError("No hay una página de Facebook lista para publicar."); return; }
-      setDest({
-        pageId: steps.pagina.pageId, pageName: steps.pagina.pageName ?? "Tu página",
-        igUsername: steps.instagram.status === "ok" ? steps.instagram.username ?? null : null,
-      });
-    } catch (e: any) {
-      setDest(null); setDestError(e?.message ?? "No se pudo revisar la conexión con Meta.");
-    } finally { setDestLoading(false); }
-  }, []);
-  useEffect(() => { void loadDestination(); }, [loadDestination]);
 
   // ── Foto y dibujo ──
   useEffect(() => {
@@ -242,7 +241,10 @@ export default function StudioPage() {
 
   const destinations = (
     <section className="bg-white border border-gray-200 rounded-xl p-4 lg:p-5 space-y-3">
-      <SectionTitle n={3}>Dónde</SectionTitle>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <SectionTitle n={3}>Dónde</SectionTitle>
+        <RefreshButton status={meta.status} lastFetch={meta.lastFetch} onRefresh={meta.refresh} />
+      </div>
       {destLoading ? (
         <p className="flex items-center gap-2 text-sm text-gray-600"><Loader2 className="w-4 h-4 animate-spin" />Revisando tu conexión con Meta…</p>
       ) : dest ? (
@@ -256,6 +258,7 @@ export default function StudioPage() {
               </label>
             );
           })}
+          {destError && <p role="alert" className="text-[13px] text-red-700">No se pudo actualizar: {destError}</p>}
           <p className="text-[13px] text-gray-500">TikTok no permite publicar historias desde otras apps.</p>
         </>
       ) : (
@@ -263,7 +266,7 @@ export default function StudioPage() {
           <p className="text-red-700">{destError}</p>
           <p className="flex gap-4">
             <Link to="/canales?vista=meta" className="font-semibold text-emerald-700 underline">Revisar conexión</Link>
-            <button type="button" onClick={() => void loadDestination()} className="font-semibold text-gray-700 underline">Reintentar</button>
+            <button type="button" onClick={() => void meta.refresh()} className="font-semibold text-gray-700 underline">Reintentar</button>
           </p>
         </div>
       )}
@@ -313,7 +316,7 @@ export default function StudioPage() {
       </div>
 
       {tab === "publicadas" && (
-        <PublishedStories destination={dest} canPublish={canPublish} onEdit={edit} onLiveCount={setLiveCount} onCreate={() => goTo("crear")} />
+        <PublishedStories destination={dest} canPublish={canPublish} now={now} onEdit={edit} onCreate={() => goTo("crear")} />
       )}
 
       {createSeen && <div className={tab === "crear" ? "space-y-5" : "hidden"}>
