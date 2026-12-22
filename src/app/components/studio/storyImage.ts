@@ -29,9 +29,32 @@ export async function loadPhoto(url: string): Promise<ImageBitmap> {
   }
 }
 
-/** Rellena un hueco con el color del borde de la foto (strip: x, y, ancho, alto), suavizado. */
+const BASE = "#e7e5e4";
+
+/**
+ * Si el borde es casi todo de un color (fondo de estudio), regresa ese color.
+ * Así, si el producto o su sombra tocan la orilla, no manchan el relleno.
+ */
+function flatColor(img: ImageBitmap, strip: number[]): string | null {
+  const c = document.createElement("canvas");
+  const wide = strip[2] >= strip[3];
+  c.width = wide ? 120 : 3; c.height = wide ? 3 : 120;
+  const x = c.getContext("2d", { willReadFrequently: true })!;
+  x.fillStyle = BASE; x.fillRect(0, 0, c.width, c.height); // por si la foto es transparente
+  x.drawImage(img, strip[0], strip[1], strip[2], strip[3], 0, 0, c.width, c.height);
+  const d = x.getImageData(0, 0, c.width, c.height).data;
+  const n = d.length / 4;
+  const median = [0, 1, 2].map((k) => Array.from({ length: n }, (_, i) => d[i * 4 + k]).sort((a, b) => a - b)[n >> 1]);
+  let same = 0;
+  for (let i = 0; i < n; i++) if (median.every((m, k) => Math.abs(d[i * 4 + k] - m) <= 10)) same++;
+  return same / n >= 0.55 ? `rgb(${median.join(",")})` : null;
+}
+
+/** Rellena un hueco con el color del borde de la foto (strip: x, y, ancho, alto): parejo si se puede, si no suavizado. */
 function extendEdge(ctx: CanvasRenderingContext2D, img: ImageBitmap, strip: number[], cols: number, rows: number, to: number[]) {
   if (to[2] <= 0 || to[3] <= 0) return;
+  const flat = flatColor(img, strip);
+  if (flat) { ctx.fillStyle = flat; ctx.fillRect(to[0], to[1], to[2], to[3]); return; }
   const tiny = document.createElement("canvas");
   tiny.width = cols; tiny.height = rows;
   const t = tiny.getContext("2d")!;
@@ -84,7 +107,7 @@ export function drawStory(canvas: HTMLCanvasElement, img: ImageBitmap | null, c:
   canvas.width = Math.round(STORY_W * scale); canvas.height = Math.round(STORY_H * scale);
   const ctx = canvas.getContext("2d")!;
   ctx.scale(scale, scale);
-  ctx.fillStyle = "#e7e5e4";
+  ctx.fillStyle = BASE;
   ctx.fillRect(0, 0, STORY_W, STORY_H);
   ctx.textBaseline = "alphabetic";
   ctx.textAlign = "left";
