@@ -12,12 +12,17 @@ const POLL_MAX = 45; // ~90 s
 const newId = () => crypto.randomUUID();
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-export function PublishDialog({ open, onClose, image, networks, destination, product, price }: {
+export function PublishDialog({ open, onClose, image, networks, destination, product, price, template = "precio", retryOf, notice }: {
   open: boolean; onClose: () => void;
-  /** Foto fija de lo que se confirmó: lo que se ve aquí es lo que se publica */
-  image: Blob | null;
+  /** Lo que se confirmó: lo que se ve aquí es lo que se publica. Texto = URL de una imagen ya subida */
+  image: Blob | string | null;
   networks: StoryNetwork[]; destination: Destination;
-  product: { id: string; name: string }; price: number | null;
+  product: { id: string; name: string } | null; price: number | null;
+  template?: string;
+  /** Reintento de una publicación anterior */
+  retryOf?: string;
+  /** Aviso antes de confirmar */
+  notice?: string;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -27,15 +32,18 @@ export function PublishDialog({ open, onClose, image, networks, destination, pro
   // Se conservan entre intentos: si se corta la red, repetir no publica dos veces
   const attempt = useRef<{ id: string; networks: StoryNetwork[] } | null>(null);
   const uploaded = useRef<string | null>(null);
+  // La primera publicación: los reintentos de una red se le suman
+  const original = useRef<string | null>(null);
   const alive = useRef(true);
 
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   useEffect(() => {
     if (!image) return;
-    const url = URL.createObjectURL(image);
+    const ready = typeof image === "string";
+    const url = ready ? image : URL.createObjectURL(image);
     setPreview(url); setResults({}); setError(null); setSlow(false);
-    attempt.current = null; uploaded.current = null;
-    return () => URL.revokeObjectURL(url);
+    attempt.current = null; original.current = null; uploaded.current = ready ? image : null;
+    return () => { if (!ready) URL.revokeObjectURL(url); };
   }, [image]);
 
   const started = Object.keys(results).length > 0;
@@ -57,12 +65,15 @@ export function PublishDialog({ open, onClose, image, networks, destination, pro
     if (busy || !image) return;
     setBusy(true); setError(null); setSlow(false);
     try {
-      uploaded.current ??= await uploadStoryImage(image);
+      if (!uploaded.current && typeof image !== "string") uploaded.current = await uploadStoryImage(image);
       attempt.current ??= { id: newId(), networks: nets };
-      await follow(await publishStory({
-        requestId: attempt.current.id, networks: attempt.current.networks, imageUrl: uploaded.current,
-        pageId: destination.pageId, template: "precio", product, price,
-      }));
+      const parent = original.current ?? retryOf;
+      const first = await publishStory({
+        requestId: attempt.current.id, networks: attempt.current.networks, imageUrl: uploaded.current!,
+        pageId: destination.pageId, template, product, price, ...(parent ? { retryOf: parent } : {}),
+      });
+      original.current ??= first.id;
+      await follow(first);
     } catch (e: any) {
       if (alive.current) setError(e?.message ?? "No se pudo publicar. Intenta de nuevo.");
     } finally {
@@ -109,6 +120,7 @@ export function PublishDialog({ open, onClose, image, networks, destination, pro
           </ul>
         </div>
 
+        {notice && !started && <p className="text-sm text-amber-900 bg-amber-50 rounded-lg px-3 py-2">{notice}</p>}
         {error && <p role="alert" className="text-sm text-red-700 bg-red-50 rounded-lg px-3 py-2">{error}</p>}
         {slow && <p className="text-sm text-amber-900 bg-amber-50 rounded-lg px-3 py-2">Está tardando más de lo normal. Puedes seguir esperando.</p>}
 

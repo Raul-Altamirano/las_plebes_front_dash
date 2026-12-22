@@ -2,23 +2,31 @@
 // Estudio de contenido (Marketing › Estudio): elegir producto, armar y publicar una historia en IG y FB.
 //
 // Primera versión: historia de foto con "Producto con precio". Lo demás sale como "Pronto".
+// Dos pestañas: Crear y Publicadas (?tab=publicadas).
 // Reglas de la API:
 // - IG historias: sin stickers → el texto va impreso en la imagen; sin colaboradores ni ubicación.
 // - TikTok: no hay historias por API.
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { ArrowLeft, Check, ChevronLeft, Loader2 } from "lucide-react";
 import { getMetaHealth } from "../../api/channels";
 import type { StoryNetwork } from "../../api/studio.api";
 import { PublishDialog, type Destination } from "../components/studio/PublishDialog";
-import { drawStory, loadPhoto, toJpg } from "../components/studio/storyImage";
+import { PublishedStories } from "../components/studio/PublishedStories";
+import { drawStory, loadPhoto, toJpg, type StoryStyle } from "../components/studio/storyImage";
 import { PhotoGrid, ProductList, pesos } from "../components/storefront/PhotoPicker";
 import { Thumb } from "../components/planning/Thumb";
 import { useAuth } from "../store/AuthContext";
+import { useProducts } from "../store/ProductsContext";
 import { productPhotos, storePrice } from "../types/storefront";
 import type { Product } from "../types/product";
 
 const SOON_TEMPLATES = ["Promo o cupón", "Nuevo ingreso", "Últimas piezas", "Lista de tallas"];
+const STYLES: { id: StoryStyle; label: string }[] = [{ id: "card", label: "Tarjeta" }, { id: "panel", label: "Panel" }];
+const STYLE_KEY = "estudio.estilo";
+const savedStyle = (): StoryStyle => {
+  try { return localStorage.getItem(STYLE_KEY) === "panel" ? "panel" : "card"; } catch { return "card"; }
+};
 const STEPS = ["Elegir", "Armar", "Publicar"];
 
 function SectionTitle({ n, children }: { n: number; children: ReactNode }) {
@@ -39,11 +47,21 @@ export default function StudioPage() {
   const { hasPermission } = useAuth();
   const canPublish = hasPermission("meta:sync");
 
+  const [params, setParams] = useSearchParams();
+  const tab = params.get("tab") === "publicadas" ? "publicadas" : "crear";
+  const goTo = (t: "crear" | "publicadas") => setParams(t === "crear" ? {} : { tab: t }, { replace: true });
+  // Crear se monta al visitarla y se queda (no se pierde lo armado); Publicadas se pide cada vez que se abre
+  const [createSeen, setCreateSeen] = useState(tab === "crear");
+  useEffect(() => { if (tab === "crear") setCreateSeen(true); }, [tab]);
+  const [liveCount, setLiveCount] = useState<number | null>(null);
+
   const [product, setProduct] = useState<Product | null>(null);
   const [photo, setPhoto] = useState<string | null>(null);
   const [title, setTitle] = useState("");
   const [priceText, setPriceText] = useState("");
   const [whatsapp, setWhatsapp] = useState(true);
+  const [showHandle, setShowHandle] = useState(true);
+  const [style, setStyle] = useState<StoryStyle>(savedStyle);
   const [wanted, setWanted] = useState<Record<StoryNetwork, boolean>>({ ig: true, fb: true });
   const [step, setStep] = useState(0); // solo móvil
 
@@ -56,6 +74,7 @@ export default function StudioPage() {
   const [toPublish, setToPublish] = useState<Blob | null>(null);
   const [preparing, setPreparing] = useState(false);
   const canvas = useRef<HTMLCanvasElement>(null);
+  const thumbs = useRef<Partial<Record<StoryStyle, HTMLCanvasElement | null>>>({});
 
   // ── A dónde se publica ──
   const loadDestination = useCallback(async () => {
@@ -83,9 +102,13 @@ export default function StudioPage() {
   }, [photo]);
 
   const price = parsePrice(priceText);
+  const handle = dest ? (dest.igUsername ? `@${dest.igUsername}` : dest.pageName) : null;
   useEffect(() => {
-    if (canvas.current && product) drawStory(canvas.current, img, { title, price: priceLabel(price), whatsapp });
-  }, [img, title, price, whatsapp, product]);
+    if (!product) return;
+    const content = { title, price: priceLabel(price), whatsapp, handle: showHandle ? handle : null };
+    if (canvas.current) drawStory(canvas.current, img, { ...content, style });
+    for (const { id } of STYLES) { const c = thumbs.current[id]; if (c) drawStory(c, img, { ...content, style: id }, 0.2); }
+  }, [img, title, price, whatsapp, product, showHandle, handle, style, createSeen]);
 
   const choose = (p: Product) => {
     setProduct(p); setTitle(p.name);
@@ -93,6 +116,23 @@ export default function StudioPage() {
     setPriceText(n > 0 ? String(n) : "");
     setPhoto(productPhotos(p)[0]?.url ?? null);
   };
+
+  const pickStyle = (id: StoryStyle) => {
+    setStyle(id);
+    try { localStorage.setItem(STYLE_KEY, id); } catch { /* sin almacenamiento: solo dura esta visita */ }
+  };
+
+  // "Editar antes" desde Publicadas: abre Crear con ese producto y su precio de hoy
+  const { products, status: productsStatus } = useProducts();
+  const [editId, setEditId] = useState<string | null>(null);
+  const [editError, setEditError] = useState(false);
+  const edit = (id: string) => { setProduct(null); setPhoto(null); setEditError(false); setEditId(id); setStep(1); goTo("crear"); };
+  useEffect(() => {
+    if (!editId) return;
+    const p = products.find((x) => x.id === editId);
+    if (p) { choose(p); setEditId(null); }
+    else if (productsStatus === "ready" || productsStatus === "error") { setEditId(null); setEditError(true); setStep(0); }
+  }, [editId, products, productsStatus]);
 
   const networks = (["ig", "fb"] as StoryNetwork[]).filter((n) => wanted[n] && dest && (n === "fb" || dest.igUsername));
   const missing =
@@ -120,6 +160,7 @@ export default function StudioPage() {
   const pick = (
     <section className="bg-white border border-gray-200 rounded-xl p-4 space-y-3">
       <SectionTitle n={1}>Qué publicar</SectionTitle>
+      {editError && !product && <p role="alert" className="text-[13px] text-amber-900 bg-amber-50 rounded-lg px-3 py-2">No encontramos el producto de esa historia. Elige uno.</p>}
       {product ? (
         <div className="space-y-3 min-w-0">
           <button type="button" onClick={() => { setProduct(null); setPhoto(null); }} className="inline-flex items-center gap-1 min-h-[36px] text-sm text-gray-600 hover:text-gray-900">
@@ -163,6 +204,20 @@ export default function StudioPage() {
         </div>
       </div>
       <fieldset disabled={!product} className="space-y-3 disabled:opacity-50">
+        <div className="space-y-2">
+          <p className="text-sm font-semibold">Estilo</p>
+          <div role="radiogroup" aria-label="Estilo" className="flex gap-3">
+            {STYLES.map((s) => (
+              <button key={s.id} type="button" role="radio" aria-checked={style === s.id} onClick={() => pickStyle(s.id)}
+                className={`w-[104px] p-2 rounded-xl border-2 text-[13px] font-semibold ${style === s.id ? "border-emerald-600 bg-emerald-50 text-emerald-800" : "border-gray-200 text-gray-700"}`}>
+                <span className="block aspect-[9/16] rounded-lg overflow-hidden bg-gray-100 mb-1.5">
+                  <canvas ref={(c) => { thumbs.current[s.id] = c; }} aria-hidden className={`w-full h-full ${product ? "" : "invisible"}`} />
+                </span>
+                {s.label}
+              </button>
+            ))}
+          </div>
+        </div>
         <label className="flex flex-col gap-1.5 text-sm font-semibold">
           Texto principal
           <input value={title} maxLength={80} onChange={(e) => setTitle(e.target.value)} className="min-h-[44px] border border-gray-200 rounded-lg px-3 text-base lg:text-sm font-normal" />
@@ -171,6 +226,12 @@ export default function StudioPage() {
           Precio
           <input value={priceText} inputMode="decimal" placeholder="Ej. 1299" onChange={(e) => setPriceText(e.target.value)} className="min-h-[44px] border border-gray-200 rounded-lg px-3 text-base lg:text-sm font-normal" />
         </label>
+        {handle && (
+          <label className="flex items-center gap-2.5 min-h-[44px] text-sm">
+            <input type="checkbox" checked={showHandle} onChange={(e) => setShowHandle(e.target.checked)} className="w-[18px] h-[18px] accent-emerald-700" />
+            <span className="min-w-0 break-words">Mostrar {handle} arriba</span>
+          </label>
+        )}
         <label className="flex items-center gap-2.5 min-h-[44px] text-sm">
           <input type="checkbox" checked={whatsapp} onChange={(e) => setWhatsapp(e.target.checked)} className="w-[18px] h-[18px] accent-emerald-700" />
           Agregar “Pídelo por WhatsApp” dentro de la imagen
@@ -236,12 +297,26 @@ export default function StudioPage() {
           <h2 className="text-xl font-semibold text-gray-900">Estudio</h2>
           <p className="text-sm text-gray-500">Arma una historia con tu producto y publícala en Instagram y Facebook.</p>
         </div>
-        <div className="hidden lg:flex items-center gap-3">
+        <div className={`hidden items-center gap-3 ${tab === "crear" ? "lg:flex" : ""}`}>
           {missing && <span className="text-sm text-gray-500 max-w-xs text-right">{missing}</span>}
           {publishButton("min-h-[44px] px-5 rounded-lg text-sm")}
         </div>
       </div>
 
+      <div role="tablist" aria-label="Estudio" className="flex gap-6 border-b border-gray-200">
+        {([["crear", "Crear"], ["publicadas", "Publicadas"]] as const).map(([id, label]) => (
+          <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => goTo(id)}
+            className={`-mb-px min-h-[44px] border-b-2 text-sm whitespace-nowrap ${tab === id ? "border-emerald-600 text-gray-900 font-semibold" : "border-transparent text-gray-500 hover:text-gray-800"}`}>
+            {label}{id === "publicadas" && !!liveCount && <span className="font-semibold text-emerald-700"> · {liveCount} en vivo</span>}
+          </button>
+        ))}
+      </div>
+
+      {tab === "publicadas" && (
+        <PublishedStories destination={dest} canPublish={canPublish} onEdit={edit} onLiveCount={setLiveCount} onCreate={() => goTo("crear")} />
+      )}
+
+      {createSeen && <div className={tab === "crear" ? "space-y-5" : "hidden"}>
       <div className="flex gap-1.5 lg:hidden">
         {STEPS.map((s, i) => (
           <button key={s} type="button" onClick={() => setStep(i)} aria-current={i === step} className="flex-1 flex flex-col gap-1.5 text-left min-h-[36px]">
@@ -275,6 +350,7 @@ export default function StudioPage() {
           ) : publishButton("flex-[2] min-h-[48px] rounded-xl text-[15px]")}
         </div>
       </div>
+      </div>}
 
       {dest && product && (
         <PublishDialog open={!!toPublish} onClose={() => setToPublish(null)} image={toPublish}
