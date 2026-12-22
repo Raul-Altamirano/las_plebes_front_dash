@@ -2,6 +2,8 @@
 import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, CheckCircle2, Loader2, XCircle } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../ui/dialog";
+import { useMetaConnection } from "../../store/MetaConnectionContext";
+import { usePublishedStories } from "../../store/PublishedStoriesContext";
 import { getStoryPost, publishStory, uploadStoryImage, type StoryNetwork, type StoryPost } from "../../../api/studio.api";
 
 export interface Destination { pageId: string; pageName: string; igUsername: string | null }
@@ -12,7 +14,7 @@ const POLL_MAX = 45; // ~90 s
 const newId = () => crypto.randomUUID();
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-export function PublishDialog({ open, onClose, image, networks, destination, product, price, template = "precio", retryOf, notice }: {
+export function PublishDialog({ open, onClose: onClosed, image, networks, destination, product, price, template = "precio", retryOf, notice }: {
   open: boolean; onClose: () => void;
   /** Lo que se confirmó: lo que se ve aquí es lo que se publica. Texto = URL de una imagen ya subida */
   image: Blob | string | null;
@@ -35,6 +37,14 @@ export function PublishDialog({ open, onClose, image, networks, destination, pro
   // La primera publicación: los reintentos de una red se le suman
   const original = useRef<string | null>(null);
   const alive = useRef(true);
+  const { refresh: refreshConnection } = useMetaConnection();
+  const { markStale } = usePublishedStories();
+  // La página activa cambió en otro lado: al cerrar se vuelve a pedir, no a media confirmación
+  const pageChanged = useRef(false);
+  const onClose = () => {
+    if (pageChanged.current) { pageChanged.current = false; void refreshConnection(); }
+    onClosed();
+  };
 
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   useEffect(() => {
@@ -73,10 +83,13 @@ export function PublishDialog({ open, onClose, image, networks, destination, pro
         pageId: destination.pageId, template, product, price, ...(parent ? { retryOf: parent } : {}),
       });
       original.current ??= first.id;
+      markStale();
       await follow(first);
     } catch (e: any) {
+      if (e?.code === "PAGE_CHANGED" || e?.code === "NO_ACTIVE_PAGE") pageChanged.current = true;
       if (alive.current) setError(e?.message ?? "No se pudo publicar. Intenta de nuevo.");
     } finally {
+      markStale();
       if (alive.current) setBusy(false);
     }
   };
