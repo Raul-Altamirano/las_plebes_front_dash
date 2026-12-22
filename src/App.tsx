@@ -77,7 +77,7 @@ import CatalogDetailPage from "./app/pages/CatalogDetailPage";
 import ColorsPage from "./app/pages/ColorsPage";
 import ChannelsPage from "./app/pages/ChannelsPage"; // MOCKUP
 import CampaignsPage from "./app/pages/CampaignsPage"; // MOCKUP
-import StudioPage from "./app/pages/StudioPage"; // MOCKUP
+import StudioPage from "./app/pages/StudioPage";
 import DiscountsPage from "./app/pages/DiscountsPage";
 
 function AppLayout() {
