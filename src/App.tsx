@@ -75,6 +75,7 @@ import CatalogsPage from "./app/pages/CatalogsPage";
 import { StorefrontProvider } from "./app/store/StorefrontContext";
 import { MetaConnectionProvider } from "./app/store/MetaConnectionContext";
 import { PublishedStoriesProvider } from "./app/store/PublishedStoriesContext";
+import { PublishJobsProvider } from "./app/store/PublishJobsContext";
 import StorefrontHomePage from "./app/pages/StorefrontHomePage";
 import CatalogDetailPage from "./app/pages/CatalogDetailPage";
 import ColorsPage from "./app/pages/ColorsPage";
@@ -439,7 +440,7 @@ function App() {
                                               <InboxProvider>
                                                 <NotesProvider>
                                                   <PaymentsProvider>
-                                                    <StorefrontProvider><MetaConnectionProvider><PublishedStoriesProvider><AppLayout /></PublishedStoriesProvider></MetaConnectionProvider></StorefrontProvider>
+                                                    <StorefrontProvider><MetaConnectionProvider><PublishedStoriesProvider><PublishJobsProvider><AppLayout /></PublishJobsProvider></PublishedStoriesProvider></MetaConnectionProvider></StorefrontProvider>
                                                   </PaymentsProvider>
                                                 </NotesProvider>
                                               </InboxProvider>

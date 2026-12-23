@@ -1,17 +1,21 @@
-// Editor de pantalla completa para celular: la historia al centro, herramientas encima y plantillas abajo.
+// Editor de pantalla completa para celular: la historia, las herramientas en una columna aparte (no la tapan) y abajo las plantillas o los controles para mover.
 import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Images, Move, PanelBottom, Ruler, Search, Type, X } from "lucide-react";
 
-type Sheet = "product" | "photos" | "text" | "sizes" | "adjust" | "publish";
+type Sheet = "product" | "photos" | "text" | "sizes" | "publish";
 const SLIDE_MS = 300;
-const TITLES: Record<Sheet, string> = { product: "Elige el producto", photos: "Fotos", text: "Texto y precio", sizes: "Tallas", adjust: "Acercar y mover", publish: "¿Dónde la publicas?" };
+/** Alto de la historia: todo lo que quepa, dejando 74 px a un lado para las herramientas */
+const STORY_FIT = "min(100%, calc((100vw - 74px) * 16 / 9))";
+const TITLES: Record<Sheet, string> = { product: "Elige el producto", photos: "Fotos", text: "Texto y precio", sizes: "Tallas", publish: "¿Dónde la publicas?" };
 
-export function MobileEditor({ productName, templateName, styleName, preview, carousel, sheets, onStyle, onClose, notice, closeKey }: {
+export function MobileEditor({ productName, templateName, styleName, preview, carousel, sheets, moving, onMoving, moveBar, onStyle, onClose, notice, closeKey }: {
   productName: string; templateName: string; styleName: string;
   preview: ReactNode; carousel: ReactNode;
   /** Contenido de cada hoja; si falta una, su botón no sale */
   sheets: Partial<Record<Sheet, ReactNode>>;
+  /** Acercando y moviendo: la barra de abajo cambia por sus controles */
+  moving: boolean; onMoving: (m: boolean) => void; moveBar: ReactNode;
   onStyle: () => void; onClose: () => void;
   notice: string | null;
   /** Cambia al escoger producto o al confirmar la publicación: cierra la hoja */
@@ -57,34 +61,43 @@ export function MobileEditor({ productName, templateName, styleName, preview, ca
     return () => { document.body.style.overflow = before; };
   }, []);
 
-  const glass = "bg-black/60 text-white flex items-center justify-center rounded-full";
-  const tools: [Sheet, string, typeof Type][] = [["photos", "Fotos", Images], ["text", "Texto y precio", Type], ["sizes", "Tallas", Ruler], ["adjust", "Acercar y mover", Move]];
+  // El nombre de la plantilla sale un momento al cambiarla
+  const [toast, setToast] = useState(true);
+  useEffect(() => { setToast(true); const id = setTimeout(() => setToast(false), 1400); return () => clearTimeout(id); }, [templateName]);
+
+  const tool = "w-11 h-11 shrink-0 rounded-full flex items-center justify-center bg-neutral-800 text-white active:bg-neutral-700";
+  const tools: [Sheet, string, typeof Type][] = [["photos", "Fotos", Images], ["text", "Texto y precio", Type], ["sizes", "Tallas", Ruler]];
 
   return createPortal(
     <div role="dialog" aria-modal="true" aria-label="Armar historia" className="fixed inset-0 z-40 bg-neutral-950 text-white flex flex-col"
-      onKeyDown={(e) => { if (e.key === "Escape") { if (open) hide(); else onClose(); } }}>
-      <div className="relative flex-1 min-h-0 flex items-start justify-center pt-[env(safe-area-inset-top)]">
-        <div className="relative rounded-2xl overflow-hidden bg-gray-100" style={{ height: "min(100%, 177.78vw)", aspectRatio: "9 / 16" }}>{preview}</div>
-        <div className="absolute inset-x-3 top-[calc(0.75rem+env(safe-area-inset-top))] flex items-center justify-between gap-3">
-          <button type="button" aria-label="Cerrar el editor" onClick={onClose} className={`${glass} w-11 h-11 shrink-0`}><X className="w-5 h-5" /></button>
-          <button type="button" onClick={() => show("product")} aria-label={`Cambiar producto: ${productName}`} className={`${glass} h-11 px-4 gap-2 min-w-0 text-sm font-semibold`}>
-            <Search className="w-4 h-4 shrink-0" /><span className="truncate">{productName}</span>
-          </button>
+      onKeyDown={(e) => { if (e.key === "Escape") { if (open) hide(); else if (moving) onMoving(false); else onClose(); } }}>
+      <div className="flex-1 min-h-0 flex items-center justify-center gap-2.5 px-2.5 pt-[max(0.75rem,env(safe-area-inset-top))]">
+        {/* Lo más grande que quepa a lo alto, dejando a un lado la columna de herramientas */}
+        <div className="relative shrink-0 rounded-2xl overflow-hidden bg-gray-100" style={{ height: STORY_FIT, aspectRatio: "9 / 16" }}>
+          {preview}
+          <p aria-live="polite" className={`absolute left-1/2 -translate-x-1/2 bottom-3 max-w-[90%] truncate pointer-events-none rounded-full bg-black/75 px-3.5 py-1.5 text-[13px] font-semibold transition-opacity duration-300 ${toast ? "" : "opacity-0"}`}>{templateName}</p>
+          {notice && <p role="alert" className="absolute inset-x-4 top-1/3 rounded-xl bg-black/80 px-4 py-3 text-sm text-center">{notice}</p>}
         </div>
-        <div className="absolute right-3 top-[calc(4.5rem+env(safe-area-inset-top))] flex flex-col gap-2.5">
+        <div style={{ height: STORY_FIT }} className="overflow-y-auto flex flex-col gap-2.5 [scrollbar-width:none]">
+          <button type="button" aria-label="Cerrar el editor" onClick={onClose} className={tool}><X className="w-5 h-5" /></button>
+          <button type="button" aria-label={`Cambiar producto: ${productName}`} onClick={() => show("product")} className={tool}><Search className="w-5 h-5" /></button>
           {tools.filter(([id]) => sheets[id]).map(([id, label, Icon]) => (
-            <button key={id} type="button" aria-label={label} onClick={() => show(id)} className={`${glass} w-11 h-11`}><Icon className="w-5 h-5" /></button>
+            <button key={id} type="button" aria-label={label} onClick={() => show(id)} className={tool}><Icon className="w-5 h-5" /></button>
           ))}
-          <button type="button" aria-label={`Cambiar estilo. Ahora: ${styleName}`} onClick={onStyle} className={`${glass} w-11 h-11`}><PanelBottom className="w-5 h-5" /></button>
+          <button type="button" aria-label="Acercar y mover" aria-pressed={moving} onClick={() => onMoving(!moving)} className={moving ? tool.replace("bg-neutral-800 text-white", "bg-white text-neutral-900") : tool}><Move className="w-5 h-5" /></button>
+          <button type="button" aria-label={`Cambiar estilo. Ahora: ${styleName}`} onClick={onStyle} className={tool}><PanelBottom className="w-5 h-5" /></button>
         </div>
-        {notice && <p role="alert" className="absolute inset-x-6 top-1/3 rounded-xl bg-black/80 px-4 py-3 text-sm text-center">{notice}</p>}
       </div>
 
-      <div className="shrink-0 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-        {carousel}
-        <div className="flex items-center justify-between gap-3 px-4 pt-2">
-          <span aria-live="polite" className="text-sm font-semibold truncate">{templateName}</span>
-          <button type="button" onClick={() => show("publish")} className="shrink-0 h-11 px-6 rounded-full bg-emerald-600 text-white text-sm font-semibold">Publicar</button>
+      {/* Mide lo mismo en los dos modos: la historia no brinca al cambiar */}
+      <div className="shrink-0 pb-[env(safe-area-inset-bottom)]">
+        <div className="h-[106px]">
+          {moving ? moveBar : (
+            <div className="h-full flex items-center gap-3 pr-3">
+              <div className="flex-1 min-w-0">{carousel}</div>
+              <button type="button" onClick={() => show("publish")} className="shrink-0 h-12 px-6 rounded-full bg-emerald-600 text-white text-[15px] font-semibold">Publicar</button>
+            </div>
+          )}
         </div>
       </div>
 

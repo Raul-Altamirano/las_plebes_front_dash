@@ -8,15 +8,16 @@
 // Reglas de la API:
 // - IG historias: sin stickers → el texto va impreso en la imagen; sin colaboradores ni ubicación.
 // - TikTok: no hay historias por API.
-import { useCallback, useDeferredValue, useEffect, useMemo, useState } from "react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { Loader2, Search } from "lucide-react";
 import type { StoryNetwork } from "../../api/studio.api";
 import { PublishDialog, type Destination } from "../components/studio/PublishDialog";
 import { PublishedStories } from "../components/studio/PublishedStories";
 import { MobileEditor } from "../components/studio/MobileEditor";
+import { PublishCards } from "../components/studio/PublishCards";
 import { PhotoStrip } from "../components/studio/PhotoStrip";
-import { MoveBar, StoryPreview, StoryThumb, ZoomBar, useDesktop, type Piece } from "../components/studio/StoryPreview";
+import { MobileMoveBar, MoveBar, StoryPreview, StoryThumb, ZoomBar, useDesktop, type Piece } from "../components/studio/StoryPreview";
 import { TemplateCarousel } from "../components/studio/TemplateCarousel";
 import { START_VIEW, drawStory, loadPhoto, toJpg, type PhotoView, type Placement, type StoryContent, type StoryStyle } from "../components/studio/storyImage";
 import { NEW_TAGS, asTemplate, templateLabel, pairs, shortSizes, stockLabel, stockOfPhoto, totalStock, type StoryTemplate } from "../components/studio/templates";
@@ -104,6 +105,9 @@ export default function StudioPage() {
   const onPlaced = useCallback((p: Placement) => setPlaced((old) => (JSON.stringify(old) === JSON.stringify(p) ? old : p)), []);
   const [picks, setPicks] = useState(0); // cierra la lista del editor aunque se escoja el mismo
   const [picking, setPicking] = useState(false); // escritorio: buscando otro producto
+  const [moving, setMoving] = useState(false); // celular: controles de mover en la barra de abajo
+  const [round, setRound] = useState(0); // historias terminadas: la lista empieza limpia
+  const top = useRef<HTMLDivElement>(null);
   const desktop = useDesktop();
   const editing = !desktop && params.get("editar") === "1" && !!product;
 
@@ -189,6 +193,14 @@ export default function StudioPage() {
     setPhoto(productPhotos(p)[0]?.url ?? null);
   };
 
+  // Ya se mandó a publicar: se suelta el borrador y se regresa a elegir producto
+  const finish = () => {
+    setToPublish(null); setProduct(null); setPhoto(null); setView(START_VIEW); setTitle(""); setPriceText(""); setMoving(false); setPicking(false);
+    setRound((n) => n + 1);
+    if (!desktop) setParams({}, { replace: true });
+    requestAnimationFrame(() => top.current?.scrollIntoView({ block: "start" }));
+  };
+
   const pickStyle = (id: StoryStyle) => {
     setStyle(id);
     try { localStorage.setItem(STYLE_KEY, id); } catch { /* sin almacenamiento: solo dura esta visita */ }
@@ -237,7 +249,7 @@ export default function StudioPage() {
 
   // ── Bloques: los mismos en escritorio y celular ──
   const productList = (autoFocus = false, listClass?: string) => (
-    <div className="space-y-2">
+    <div key={round} className="space-y-2">
       {editError && !product && <p role="alert" className="text-[13px] text-amber-900 bg-amber-50 rounded-lg px-3 py-2">No encontramos el producto de esa historia. Elige uno.</p>}
       {(template === "nuevo" || isLast) && <p className="text-xs text-gray-500">{isLast ? "Primero los que tienen menos existencia." : "Primero los más nuevos."}</p>}
       <ProductList autoFocus={autoFocus} listClass={listClass}
@@ -262,7 +274,7 @@ export default function StudioPage() {
   const moveBar = <MoveBar view={view} onView={setView} placed={placed} piece={piece} onPiece={setPiece} style={style} disabled={!img} />;
   const preview = (
     <>
-      <StoryPreview img={img} content={content} view={view} onView={setView} placed={placed} onPlaced={onPlaced} piece={piece} onPiece={setPiece} label={`Historia de ${title}`} />
+      <StoryPreview img={img} content={content} view={view} onView={setView} placed={placed} onPlaced={onPlaced} piece={piece} onPiece={setPiece} marked={desktop || moving} label={`Historia de ${title}`} />
       {photo && !img && !imgError && <Loader2 className="absolute top-1/3 left-1/2 -translate-x-1/2 w-7 h-7 animate-spin text-gray-500" />}
     </>
   );
@@ -479,7 +491,7 @@ export default function StudioPage() {
   );
 
   return (
-    <div className="max-w-7xl mx-auto space-y-5 pb-10">
+    <div ref={top} className="max-w-7xl mx-auto space-y-5 pb-10 scroll-mt-24">
       <div>
         <h2 className="text-xl font-semibold text-gray-900">Estudio</h2>
         <p className="text-sm text-gray-500">Arma una historia con tu producto y publícala en Instagram y Facebook.</p>
@@ -494,6 +506,8 @@ export default function StudioPage() {
         ))}
       </div>
 
+      <PublishCards onSee={tab === "crear" ? () => goTo("publicadas") : undefined} />
+
       {tab === "publicadas" && (
         <PublishedStories destination={dest} canPublish={canPublish} now={now} onEdit={edit} onCreate={() => goTo("crear")} />
       )}
@@ -503,21 +517,21 @@ export default function StudioPage() {
       {editing && (
         <MobileEditor productName={product!.name} closeKey={`${picks}-${!!toPublish}`} templateName={templateLabel(template)}
           styleName={STYLES.find((x) => x.id === style)!.label} onStyle={() => pickStyle(nextStyle.id)}
-          onClose={() => setParams({}, { replace: true })} notice={imgError}
-          preview={preview} carousel={carousel("circles")}
+          onClose={() => { setMoving(false); setParams({}, { replace: true }); }} notice={imgError}
+          preview={preview} carousel={carousel("circles")} moving={moving} onMoving={setMoving}
+          moveBar={<MobileMoveBar view={view} onView={setView} placed={placed} piece={piece} onPiece={setPiece} style={style} disabled={!img} onDone={() => setMoving(false)} />}
           sheets={{
             product: productList(false, "max-h-[40dvh]"),
             photos: photoStrip,
             text: <>{textField}{tagField}{priceField}{closingFields}</>,
             sizes: sizesField || undefined,
-            adjust: <>{zoomBar}{moveBar}<p className="text-center text-[13px] text-gray-500">También puedes arrastrar la foto, {style === "card" ? "la tarjeta" : "el panel"} y el @ con el dedo, y pellizcar para acercar la foto.</p></>,
             publish: <>{destinations}{missing && <p className="text-sm text-gray-600">{missing}</p>}{publishButton("w-full min-h-[48px] text-[15px]")}</>,
           }} />
       )}
 
-      {dest && product && (
-        <PublishDialog open={!!toPublish} onClose={() => setToPublish(null)} image={toPublish}
-          networks={networks} destination={dest} product={{ id: product.id, name: product.name }} price={price} template={template} />
+      {dest && (
+        <PublishDialog open={!!toPublish} onClose={(sent) => (sent ? finish() : setToPublish(null))} image={toPublish}
+          networks={networks} destination={dest} product={product && { id: product.id, name: product.name }} price={price} template={template} />
       )}
     </div>
   );
