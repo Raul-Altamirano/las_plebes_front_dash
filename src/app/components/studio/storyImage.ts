@@ -11,12 +11,22 @@ const TOP = 250;
 const BOTTOM = 1670;
 const DARK = "20,16,14";
 
-/** Cómo se acomoda la foto: zoom 1 a 1.5 sobre el encuadre inicial, y cuánto se movió (en px de la historia) */
-export interface PhotoView { zoom: number; dx: number; dy: number }
-export const START_VIEW: PhotoView = { zoom: 1, dx: 0, dy: 0 };
+/**
+ * Acomodo a mano, en px de la historia: zoom y movimiento de la foto (dx, dy),
+ * cuánto sube o baja la tarjeta o el panel (card) y movimiento del @ (hx, hy). Todo en 0 = como lo pone la plantilla.
+ */
+export interface PhotoView { zoom: number; dx: number; dy: number; card: number; hx: number; hy: number }
+export const START_VIEW: PhotoView = { zoom: 1, dx: 0, dy: 0, card: 0, hx: 0, hy: 0 };
 export const MAX_ZOOM = 1.5;
-/** Cómo quedó: el movimiento ya limitado, y si la foto se estira tanto que se puede ver borrosa */
-export interface Placement { dx: number; dy: number; blurry: boolean }
+export interface Rect { x: number; y: number; w: number; h: number }
+/** Cómo quedó de verdad: el acomodo ya limitado y dónde está cada pieza (para poder tocarla) */
+export interface Placement extends PhotoView {
+  /** Hasta dónde se puede alejar: la foto completa */
+  minZoom: number;
+  /** La foto se estira tanto que se puede ver borrosa */
+  blurry: boolean;
+  cardRect: Rect; handleRect: Rect | null;
+}
 
 export type StoryStyle = "card" | "panel";
 export interface StoryContent {
@@ -102,28 +112,66 @@ function flatColor(img: ImageBitmap, strip: number[]): string | null {
   return same / n >= 0.55 ? `rgb(${median.join(",")})` : null;
 }
 
-/** Rellena un hueco con el color del borde de la foto (strip: x, y, ancho, alto): parejo si se puede, si no suavizado. */
-function extendEdge(ctx: CanvasRenderingContext2D, img: ImageBitmap, strip: number[], cols: number, rows: number, to: number[]) {
-  if (to[2] <= 0 || to[3] <= 0) return;
-  const flat = flatColor(img, strip);
-  if (flat) { ctx.fillStyle = flat; ctx.fillRect(to[0], to[1], to[2], to[3]); return; }
-  const tiny = document.createElement("canvas");
-  tiny.width = cols; tiny.height = rows;
-  const t = tiny.getContext("2d")!;
-  t.imageSmoothingQuality = "high";
-  t.drawImage(img, strip[0], strip[1], strip[2], strip[3], 0, 0, cols, rows);
-  ctx.imageSmoothingQuality = "high";
-  ctx.drawImage(tiny, to[0], to[1], to[2], to[3]);
+const edges = new WeakMap<ImageBitmap, (string | null)[]>();
+/** Color parejo de cada orilla: arriba, abajo, izquierda y derecha */
+function edgeColors(img: ImageBitmap) {
+  let e = edges.get(img);
+  if (!e) {
+    const ex = Math.max(1, img.width * 0.02), ey = Math.max(1, img.height * 0.02);
+    e = [[0, 0, img.width, ey], [0, img.height - ey, img.width, ey], [0, 0, ex, img.height], [img.width - ex, 0, ex, img.height]].map((s) => flatColor(img, s));
+    edges.set(img, e);
+  }
+  return e;
 }
 
-interface Box { x: number; y: number; w: number; h: number }
-const boxes = new WeakMap<ImageBitmap, Box | null>();
+const smalls = new WeakMap<ImageBitmap, HTMLCanvasElement>();
+/** Copia chiquita de la foto, para los reflejos */
+function smallOf(img: ImageBitmap) {
+  let c = smalls.get(img);
+  if (!c) {
+    c = document.createElement("canvas");
+    c.width = 96; c.height = Math.max(8, Math.round((96 * img.height) / img.width));
+    const x = c.getContext("2d")!;
+    x.imageSmoothingQuality = "high";
+    x.fillStyle = BASE; x.fillRect(0, 0, c.width, c.height);
+    x.drawImage(img, 0, 0, c.width, c.height);
+    smalls.set(img, c);
+  }
+  return c;
+}
+
+/**
+ * Rellena un hueco junto a la foto: con su color si la orilla es pareja; si no, con su reflejo muy suavizado,
+ * para que parezca que la foto sigue. `photo` es la foto ya acomodada y `to` el hueco.
+ */
+function fillGap(ctx: CanvasRenderingContext2D, img: ImageBitmap, side: 0 | 1 | 2 | 3, photo: Rect, to: Rect) {
+  if (to.w <= 0 || to.h <= 0) return;
+  const flat = edgeColors(img)[side];
+  if (flat) { ctx.fillStyle = flat; ctx.fillRect(to.x, to.y, to.w, to.h); return; }
+  const small = smallOf(img);
+  const vertical = side < 2;
+  // Qué tanto de la foto se refleja: lo mismo que mide el hueco, sin pasar de la mitad
+  const part = Math.min(0.5, vertical ? to.h / photo.h : to.w / photo.w);
+  const sw = vertical ? small.width : Math.max(1, small.width * part), sh = vertical ? Math.max(1, small.height * part) : small.height;
+  const sx = side === 3 ? small.width - sw : 0, sy = side === 1 ? small.height - sh : 0;
+  const tiny = document.createElement("canvas");
+  tiny.width = vertical ? 4 : 3; tiny.height = vertical ? 3 : 4; // tan pocos puntos que no se adivina la bota
+  const t = tiny.getContext("2d")!;
+  t.imageSmoothingQuality = "high";
+  if (vertical) { t.translate(0, tiny.height); t.scale(1, -1); } else { t.translate(tiny.width, 0); t.scale(-1, 1); }
+  t.drawImage(small, sx, sy, sw, sh, 0, 0, tiny.width, tiny.height);
+  ctx.imageSmoothingQuality = "high";
+  // Medio punto adentro: así la orilla del reflejo no se desvanece
+  ctx.drawImage(tiny, 0.5, 0.5, tiny.width - 1, tiny.height - 1, to.x, to.y, to.w, to.h);
+}
+
+const boxes = new WeakMap<ImageBitmap, Rect | null>();
 
 /**
  * Dónde está el producto, si la foto es de fondo liso (de estudio). Así se acerca solo cuando trae mucho margen.
  * null = foto con ambiente: se usa completa.
  */
-function productBox(img: ImageBitmap): Box | null {
+function productBox(img: ImageBitmap): Rect | null {
   if (boxes.has(img)) return boxes.get(img)!;
   const k = Math.min(1, 240 / Math.max(img.width, img.height));
   const W = Math.max(8, Math.round(img.width * k)), H = Math.max(8, Math.round(img.height * k));
@@ -140,7 +188,7 @@ function productBox(img: ImageBitmap): Box | null {
   for (let y = 1; y < H - 1; y++) border.push(px(0, y), px(W - 1, y));
   const bg = [0, 1, 2].map((n) => border.map((p) => p[n]).sort((a, b) => a - b)[border.length >> 1]);
   const far = (p: number[]) => Math.max(...bg.map((m, n) => Math.abs(p[n] - m)));
-  let box: Box | null = null;
+  let box: Rect | null = null;
   if (border.filter((p) => far(p) <= 14).length / border.length >= 0.75) {
     // Un renglón o columna cuenta si tiene al menos 2 puntos distintos al fondo: ignora motas sueltas
     const cols = new Array(W).fill(0), rows = new Array(H).fill(0);
@@ -158,32 +206,44 @@ function productBox(img: ImageBitmap): Box | null {
   return box;
 }
 
-const clamp = (n: number, max: number) => Math.max(-max, Math.min(max, n));
+const clamp = (n: number, min: number, max: number) => Math.max(Math.min(min, max), Math.min(Math.max(min, max), n));
 
-/** La foto acomodada en su espacio y su fondo extendido hasta llenar la historia. */
-function drawPhoto(ctx: CanvasRenderingContext2D, img: ImageBitmap, area: { y: number; h: number }, view: PhotoView): Placement {
+/** La foto acomodada y lo que falta rellenado. `area` es lo libre entre el @ y el texto; `textTop`, donde empieza la tarjeta. */
+function drawPhoto(ctx: CanvasRenderingContext2D, img: ImageBitmap, area: { y: number; h: number }, textTop: number, view: PhotoView) {
   const box = productBox(img);
   const full = Math.min(STORY_W / img.width, area.h / img.height);
-  // Encuadre automático: el producto llena su espacio, sin estirar de más las fotos chicas
-  const base = box ? Math.max(full, Math.min((STORY_W - 120) / box.w, area.h / box.h, 1.5)) : full;
-  const s = base * Math.max(1, Math.min(MAX_ZOOM, view.zoom));
+  // Fondo liso: el producto llena su espacio, sin estirar de más las fotos chicas.
+  // Con ambiente: la foto llena todo el ancho y todo lo de arriba de la tarjeta, igual en todas las plantillas.
+  const base = box
+    ? Math.max(full, Math.min((STORY_W - 120) / box.w, area.h / box.h, 1.5))
+    : Math.max(STORY_W / img.width, textTop / img.height);
+  const minZoom = box ? 1 : Math.min(1, full / base);
+  const zoom = clamp(view.zoom, minZoom, MAX_ZOOM);
+  const s = base * zoom;
   const w = Math.round(img.width * s), h = Math.round(img.height * s);
-  // Fondo liso: se mueve con libertad. Con ambiente: solo hasta donde hay foto
-  const dx = clamp(view.dx, box ? Math.max(200, (box.w * s) / 2) : Math.abs(w - STORY_W) / 2);
-  const dy = clamp(view.dy, box ? Math.max(200, (box.h * s) / 2) : Math.abs(h - area.h) / 2);
   const focus = box ?? { x: 0, y: 0, w: img.width, h: img.height };
-  const x = Math.round(STORY_W / 2 - (focus.x + focus.w / 2) * s + dx);
-  const y = Math.round(area.y + area.h / 2 - (focus.y + focus.h / 2) * s + dy);
-  const ex = Math.max(1, img.width * 0.02), ey = Math.max(1, img.height * 0.02);
-  // Arriba y abajo a todo lo ancho; a los lados solo si la foto no llega
+  const x0 = STORY_W / 2 - (focus.x + focus.w / 2) * s;
+  const y0 = (box ? area.y + area.h / 2 : textTop / 2) - (focus.y + focus.h / 2) * s;
+  let dx: number, dy: number;
+  if (box) {
+    const mx = Math.max(200, (box.w * s) / 2), my = Math.max(200, (box.h * s) / 2);
+    dx = clamp(view.dx, -mx, mx); dy = clamp(view.dy, -my, my);
+  } else {
+    // A los lados, solo hasta donde hay foto. Hacia arriba, hasta que acabe en la tarjeta; hacia abajo, hasta el final
+    dx = clamp(view.dx, 0 - x0, STORY_W - w - x0);
+    dy = clamp(view.dy, Math.min(0, textTop - h) - y0, Math.max(0, STORY_H - h) - y0);
+  }
+  const x = Math.round(x0 + dx), y = Math.round(y0 + dy);
+  const photo = { x, y, w, h };
+  // Primero a los lados y luego arriba y abajo a todo lo ancho
+  fillGap(ctx, img, 2, photo, { x: 0, y, w: x + 1, h });
+  fillGap(ctx, img, 3, photo, { x: x + w - 1, y, w: STORY_W - x - w + 1, h });
   const left = Math.min(0, x), wide = Math.max(STORY_W, x + w) - left;
-  extendEdge(ctx, img, [0, 0, img.width, ey], 4, 1, [left, 0, wide, y + 1]);
-  extendEdge(ctx, img, [0, img.height - ey, img.width, ey], 4, 1, [left, y + h - 1, wide, STORY_H - y - h + 1]);
-  extendEdge(ctx, img, [0, 0, ex, img.height], 1, 6, [0, y, x + 1, h]);
-  extendEdge(ctx, img, [img.width - ex, 0, ex, img.height], 1, 6, [x + w - 1, y, STORY_W - x - w + 1, h]);
+  fillGap(ctx, img, 0, photo, { x: left, y: 0, w: wide, h: y + 1 });
+  fillGap(ctx, img, 1, photo, { x: left, y: y + h - 1, w: wide, h: STORY_H - y - h + 1 });
   ctx.imageSmoothingQuality = "high";
   ctx.drawImage(img, x, y, w, h);
-  return { dx, dy, blurry: s > 1.9 };
+  return { zoom, dx, dy, minZoom, blurry: s > 1.9 };
 }
 
 /** Parte el título en máximo 2 líneas y baja la letra hasta que quepa. */
@@ -211,7 +271,7 @@ function fitTitle(ctx: CanvasRenderingContext2D, text: string, maxW: number) {
 }
 
 /** `scale` < 1 dibuja una miniatura con el mismo acomodo. */
-export function drawStory(canvas: HTMLCanvasElement, img: ImageBitmap | null, c: StoryContent, scale = 1): Placement | null {
+export function drawStory(canvas: HTMLCanvasElement, img: ImageBitmap | null, c: StoryContent, scale = 1): Placement {
   canvas.width = Math.round(STORY_W * scale); canvas.height = Math.round(STORY_H * scale);
   const ctx = canvas.getContext("2d")!;
   ctx.scale(scale, scale);
@@ -241,7 +301,13 @@ export function drawStory(canvas: HTMLCanvasElement, img: ImageBitmap | null, c:
 
   // 2. Foto: ocupa lo que dejan libre el @ y el texto
   const photoY = c.handle ? TOP + 84 : TOP;
-  const placed = !img ? null : drawPhoto(ctx, img, { y: photoY, h: (c.style === "card" ? darkTop - 20 : darkTop - 70) - photoY }, c.view ?? START_VIEW);
+  const view = c.view ?? START_VIEW;
+  const photo = !img ? { zoom: 1, dx: 0, dy: 0, minZoom: 1, blurry: false } : drawPhoto(ctx, img, { y: photoY, h: (c.style === "card" ? darkTop - 20 : darkTop - 70) - photoY }, c.style === "card" ? darkTop : darkTop - 90, view);
+
+  // La tarjeta o el panel, con todo su texto, sube o baja sin meterse donde la app pone lo suyo
+  const card = clamp(view.card, TOP - darkTop, 70);
+  ctx.save();
+  ctx.translate(0, card);
 
   // 3. Fondo oscuro para que el texto se lea sobre cualquier foto
   if (c.style === "card") {
@@ -252,19 +318,10 @@ export function drawStory(canvas: HTMLCanvasElement, img: ImageBitmap | null, c:
     g.addColorStop(0, `rgba(${DARK},0)`);
     g.addColorStop(1, `rgba(${DARK},0.94)`);
     ctx.fillStyle = g;
-    ctx.fillRect(0, darkTop - 180, STORY_W, STORY_H - darkTop + 180);
+    ctx.fillRect(0, darkTop - 180, STORY_W, STORY_H - darkTop + 180 + Math.abs(card));
   }
 
   // 4. Textos
-  if (c.handle) {
-    let size = 38;
-    do ctx.font = `700 ${size}px ${FONT}`; while (ctx.measureText(c.handle).width > maxW - 64 && (size -= 2) > 20);
-    const w = Math.min(maxW, ctx.measureText(c.handle).width + 64);
-    ctx.fillStyle = `rgba(${DARK},0.78)`;
-    ctx.beginPath(); ctx.roundRect(MARGIN, TOP, w, 68, 34); ctx.fill();
-    ctx.fillStyle = "#ffffff";
-    ctx.fillText(c.handle, MARGIN + 32, TOP + 47, maxW - 64);
-  }
   if (title) {
     ctx.font = `700 ${title.size}px ${FONT}`;
     ctx.fillStyle = "#ece7e2";
@@ -312,7 +369,26 @@ export function drawStory(canvas: HTMLCanvasElement, img: ImageBitmap | null, c:
     ctx.fillStyle = "#f3ece5";
     ctx.fillText(c.cta, MARGIN, ctaY, maxW);
   }
-  return placed;
+  ctx.restore();
+
+  // 5. El @, encima de todo
+  let hx = 0, hy = 0, handleRect: Rect | null = null;
+  if (c.handle) {
+    let size = 38;
+    do ctx.font = `700 ${size}px ${FONT}`; while (ctx.measureText(c.handle).width > maxW - 64 && (size -= 2) > 20);
+    const w = Math.min(maxW, ctx.measureText(c.handle).width + 64);
+    hx = clamp(view.hx, 44 - MARGIN, STORY_W - 44 - w - MARGIN);
+    hy = clamp(view.hy, 0, BOTTOM - 68 - TOP);
+    const x = MARGIN + hx, y = TOP + hy;
+    ctx.fillStyle = `rgba(${DARK},0.78)`;
+    ctx.beginPath(); ctx.roundRect(x, y, w, 68, 34); ctx.fill();
+    ctx.fillStyle = "#ffffff";
+    ctx.fillText(c.handle, x + 32, y + 47, maxW - 64);
+    handleRect = { x, y, w, h: 68 };
+  }
+  const top = darkTop + card;
+  const cardRect = c.style === "card" ? { x: 44, y: top, w: STORY_W - 88, h: BOTTOM - darkTop } : { x: 0, y: top, w: STORY_W, h: STORY_H - top };
+  return { ...photo, card, hx, hy, cardRect, handleRect };
 }
 
 export const toJpg = (canvas: HTMLCanvasElement) =>
