@@ -17,13 +17,16 @@ function shift(from: PhotoView, piece: Piece, x: number, y: number): PhotoView {
 const inside = (r: Rect | null, x: number, y: number, pad = 0) => !!r && x >= r.x - pad && x <= r.x + r.w + pad && y >= r.y - pad && y <= r.y + r.h + pad;
 const pct = (r: Rect) => ({ left: `${(r.x / STORY_W) * 100}%`, top: `${(r.y / STORY_H) * 100}%`, width: `${(r.w / STORY_W) * 100}%`, height: `${(r.h / STORY_H) * 100}%` });
 
-export function StoryPreview({ img, content, view, onView, placed, onPlaced, piece, onPiece, label }: {
+export function StoryPreview({ img, content, view, onView, placed, onPlaced, piece, onPiece, label, marked = true }: {
   img: ImageBitmap | null; content: StoryContent;
   view: PhotoView; onView: (v: PhotoView) => void;
   placed: Placement | null; onPlaced: (p: Placement) => void;
   piece: Piece; onPiece: (p: Piece) => void;
   label: string;
+  /** Dejar marcado lo elegido; si no, solo mientras se arrastra */
+  marked?: boolean;
 }) {
+  const [dragging, setDragging] = useState(false);
   const canvas = useRef<HTMLCanvasElement>(null);
   const now = useRef<Placement | null>(null);
   const fingers = useRef(new Map<number, { x: number; y: number }>());
@@ -56,6 +59,7 @@ export function StoryPreview({ img, content, view, onView, placed, onPlaced, pie
     // Con dos dedos siempre es la foto
     const what: Piece = fingers.current.size > 1 ? "photo" : inside(p.handleRect, x, y, 40) ? "handle" : inside(p.cardRect, x, y) ? "card" : "photo";
     onPiece(what);
+    setDragging(true);
     begin(what);
   };
   const move = (e: PointerEvent) => {
@@ -65,14 +69,14 @@ export function StoryPreview({ img, content, view, onView, placed, onPlaced, pie
     const next = shift(s.view, s.piece, (g.x - s.x) * k, (g.y - s.y) * k);
     onView(s.dist && g.dist ? { ...next, zoom: Math.max(now.current?.minZoom ?? 1, Math.min(MAX_ZOOM, s.view.zoom * (g.dist / s.dist))) } : next);
   };
-  const up = (e: PointerEvent) => { if (fingers.current.delete(e.pointerId)) begin(start.current?.piece ?? "photo"); };
+  const up = (e: PointerEvent) => { if (fingers.current.delete(e.pointerId)) { begin(start.current?.piece ?? "photo"); setDragging(fingers.current.size > 0); } };
   const keys = (e: KeyboardEvent) => {
     const d = ({ ArrowLeft: [-NUDGE, 0], ArrowRight: [NUDGE, 0], ArrowUp: [0, -NUDGE], ArrowDown: [0, NUDGE] } as Record<string, number[]>)[e.key];
     if (!d || !img || !now.current) return;
     e.preventDefault();
     onView(shift(viewOf(now.current), piece, d[0], d[1]));
   };
-  const mark = placed && img && (piece === "card" ? placed.cardRect : piece === "handle" ? placed.handleRect : null);
+  const mark = placed && img && (marked || dragging) && (piece === "card" ? placed.cardRect : piece === "handle" ? placed.handleRect : null);
 
   return (
     <>
@@ -100,20 +104,30 @@ export function ZoomBar({ view, onView, placed, disabled }: { view: PhotoView; o
   );
 }
 
-/** Mover con botones lo mismo que se arrastra: se elige la pieza y se empuja con las flechas */
-export function MoveBar({ view, onView, placed, piece, onPiece, style, disabled }: {
+interface MoveProps {
   view: PhotoView; onView: (v: PhotoView) => void; placed: Placement | null;
   piece: Piece; onPiece: (p: Piece) => void; style: StoryStyle; disabled?: boolean;
-}) {
+}
+function useMove({ view, onView, placed, piece, onPiece, style }: MoveProps) {
   const pieces: [Piece, string][] = [["photo", "Foto"], ["card", style === "card" ? "Tarjeta" : "Panel"], ...(placed?.handleRect ? [["handle", "@"] as [Piece, string]] : [])];
-  const nudge = (x: number, y: number) => { if (placed) onView(shift(viewOf(placed), piece, x * NUDGE, y * NUDGE)); };
-  const moved = (Object.keys(START_VIEW) as (keyof PhotoView)[]).some((k) => view[k] !== START_VIEW[k]);
+  return {
+    pieces: pieces.map(([id, label]) => ({ id, label, name: id === "handle" ? "Mover el @" : `Mover ${label.toLowerCase()}` })),
+    nudge: (x: number, y: number) => { if (placed) onView(shift(viewOf(placed), piece, x * NUDGE, y * NUDGE)); },
+    moved: (Object.keys(START_VIEW) as (keyof PhotoView)[]).some((k) => view[k] !== START_VIEW[k]),
+    reset: () => { onView(START_VIEW); onPiece("photo"); },
+  };
+}
+
+/** Mover con botones lo mismo que se arrastra: se elige la pieza y se empuja con las flechas */
+export function MoveBar(props: MoveProps) {
+  const { placed, piece, onPiece, disabled } = props;
+  const { pieces, nudge, moved, reset } = useMove(props);
   return (
     <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-2">
       <div role="radiogroup" aria-label="Qué mover" className="flex gap-1 bg-gray-100 rounded-full p-1">
-        {pieces.map(([id, label]) => (
-          <button key={id} type="button" role="radio" aria-checked={piece === id} aria-label={id === "handle" ? "Mover el @" : `Mover ${label.toLowerCase()}`} disabled={disabled} onClick={() => onPiece(id)}
-            className={`min-h-[36px] lg:min-h-[30px] px-3 rounded-full text-[13px] font-semibold ${piece === id ? "bg-white shadow-sm text-emerald-800" : "text-gray-600"}`}>{label}</button>
+        {pieces.map((p) => (
+          <button key={p.id} type="button" role="radio" aria-checked={piece === p.id} aria-label={p.name} disabled={disabled} onClick={() => onPiece(p.id)}
+            className={`min-h-[30px] px-3 rounded-full text-[13px] font-semibold ${piece === p.id ? "bg-white shadow-sm text-emerald-800" : "text-gray-600"}`}>{p.label}</button>
         ))}
       </div>
       <div className="flex gap-1.5">
@@ -121,9 +135,45 @@ export function MoveBar({ view, onView, placed, piece, onPiece, style, disabled 
         <button type="button" className={round} aria-label="Mover arriba" disabled={disabled} onClick={() => nudge(0, -1)}><ArrowUp className="w-4 h-4" /></button>
         <button type="button" className={round} aria-label="Mover abajo" disabled={disabled} onClick={() => nudge(0, 1)}><ArrowDown className="w-4 h-4" /></button>
         <button type="button" className={round} aria-label="Mover a la derecha" disabled={disabled || piece === "card"} onClick={() => nudge(1, 0)}><ArrowRight className="w-4 h-4" /></button>
-        <button type="button" className={round} aria-label="Regresar todo a su lugar" disabled={disabled || !moved} onClick={() => { onView(START_VIEW); onPiece("photo"); }}><RotateCcw className="w-4 h-4" /></button>
+        <button type="button" className={round} aria-label="Regresar todo a su lugar" disabled={disabled || !moved} onClick={reset}><RotateCcw className="w-4 h-4" /></button>
       </div>
       {placed?.blurry && !disabled && <p className="basis-full text-center text-xs text-amber-800">La foto original es chica: puede verse borrosa.</p>}
+    </div>
+  );
+}
+
+/** Lo mismo para el celular: dos renglones que ocupan la barra de abajo, sin tapar la historia. La lupa sale solo con la foto. */
+export function MobileMoveBar(props: MoveProps & { onDone: () => void }) {
+  const { view, onView, placed, piece, onPiece, disabled, onDone } = props;
+  const { pieces, nudge, moved, reset } = useMove(props);
+  const min = placed?.minZoom ?? 1, zoom = placed?.zoom ?? view.zoom;
+  const to = (z: number) => onView({ ...view, zoom: Math.max(min, Math.min(MAX_ZOOM, Math.round(z * 10) / 10)) });
+  const btn = "w-11 h-11 shrink-0 rounded-full bg-neutral-800 text-white flex items-center justify-center active:bg-neutral-700 disabled:opacity-35";
+  return (
+    <div className="h-full px-3 flex flex-col justify-center gap-1.5">
+      <div className="flex items-center justify-between gap-2">
+        <div role="radiogroup" aria-label="Qué mover" className="flex bg-neutral-800 rounded-full p-1">
+          {pieces.map((p) => (
+            <button key={p.id} type="button" role="radio" aria-checked={piece === p.id} aria-label={p.name} disabled={disabled} onClick={() => onPiece(p.id)}
+              className={`h-9 px-3.5 rounded-full text-[13px] font-semibold ${piece === p.id ? "bg-white text-neutral-900" : "text-neutral-200"}`}>{p.label}</button>
+          ))}
+        </div>
+        {placed?.blurry && <span className="min-w-0 text-[11px] leading-tight text-amber-300">Puede verse borrosa</span>}
+        <button type="button" onClick={onDone} className="h-11 px-5 shrink-0 rounded-full bg-emerald-600 text-white text-sm font-semibold">Listo</button>
+      </div>
+      <div className="flex items-center justify-center gap-1.5">
+        {piece !== "card" && <button type="button" className={btn} aria-label="Mover a la izquierda" disabled={disabled} onClick={() => nudge(-1, 0)}><ArrowLeft className="w-4 h-4" /></button>}
+        <button type="button" className={btn} aria-label="Mover arriba" disabled={disabled} onClick={() => nudge(0, -1)}><ArrowUp className="w-4 h-4" /></button>
+        <button type="button" className={btn} aria-label="Mover abajo" disabled={disabled} onClick={() => nudge(0, 1)}><ArrowDown className="w-4 h-4" /></button>
+        {piece !== "card" && <button type="button" className={btn} aria-label="Mover a la derecha" disabled={disabled} onClick={() => nudge(1, 0)}><ArrowRight className="w-4 h-4" /></button>}
+        {piece === "photo" && (
+          <>
+            <button type="button" className={btn} aria-label="Alejar la foto" disabled={disabled || zoom <= min + 0.001} onClick={() => to(zoom - 0.1)}><ZoomOut className="w-4 h-4" /></button>
+            <button type="button" className={btn} aria-label="Acercar la foto" disabled={disabled || zoom >= MAX_ZOOM} onClick={() => to(zoom + 0.1)}><ZoomIn className="w-4 h-4" /></button>
+          </>
+        )}
+        <button type="button" className={btn} aria-label="Regresar todo a su lugar" disabled={disabled || !moved} onClick={reset}><RotateCcw className="w-4 h-4" /></button>
+      </div>
     </div>
   );
 }
