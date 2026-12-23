@@ -13,7 +13,7 @@ import type { StoryNetwork } from "../../api/studio.api";
 import { PublishDialog, type Destination } from "../components/studio/PublishDialog";
 import { PublishedStories } from "../components/studio/PublishedStories";
 import { drawStory, loadPhoto, toJpg, type StoryStyle } from "../components/studio/storyImage";
-import { NEW_TAGS, TEMPLATES, asTemplate, pairs, stockLabel, stockOfPhoto, totalStock, type StoryTemplate } from "../components/studio/templates";
+import { NEW_TAGS, TEMPLATES, asTemplate, pairs, shortSizes, stockLabel, stockOfPhoto, totalStock, type StoryTemplate } from "../components/studio/templates";
 import { PhotoGrid, ProductList, pesos } from "../components/storefront/PhotoPicker";
 import { Thumb } from "../components/planning/Thumb";
 import { useAuth } from "../store/AuthContext";
@@ -87,7 +87,6 @@ export default function StudioPage() {
   const [tag, setTag] = useState(NEW_TAGS[0]);
   const [showSizes, setShowSizes] = useState(true);
   const [hiddenSizes, setHiddenSizes] = useState<string[]>([]);
-  const [showSoldOut, setShowSoldOut] = useState(true);
   const [cta, setCta] = useState<Cta>("reply");
   const [phone, setPhone] = useState(savedPhone);
   const [showHandle, setShowHandle] = useState(true);
@@ -139,11 +138,8 @@ export default function StudioPage() {
     () => (withSizes ? available.map((s) => s.size).filter((s) => !hiddenSizes.includes(s)) : []),
     [available, withSizes, hiddenSizes],
   );
-  // Lo que se dibuja: en Lista de tallas las agotadas (y las que quites) pueden salir tachadas
-  const drawn = useMemo(
-    () => (isSizes && showSoldOut ? stock?.sizes.map((s) => ({ text: s.size, off: !sizes.includes(s.size) })) ?? [] : sizes.map((text) => ({ text }))),
-    [isSizes, showSoldOut, stock, sizes],
-  );
+  // Lo que se dibuja: máximo 6; si son más, por rangos ("25 al 30")
+  const drawn = useMemo(() => shortSizes(sizes, stock?.sizes.map((s) => s.size) ?? []), [sizes, stock]);
   const ctaText = cta === "reply" ? REPLY_TEXT : cta === "phone" && phone.trim() ? `WhatsApp: ${phone.trim()}` : null;
   const note = !stock || !withSizes ? null
     : sizes.length ? (isLast ? (sizes.length === 1 ? "Solo queda en:" : "Solo quedan en:") : (sizes.length === 1 ? "Talla disponible:" : "Tallas disponibles:"))
@@ -303,12 +299,6 @@ export default function StudioPage() {
               <p className="text-sm font-semibold">Tallas con existencia{stock.color ? ` en ${stock.color}` : ""}</p>
               <RefreshButton status={productsStatus} lastFetch={productsFetch} onRefresh={refreshProducts} />
             </div>
-            {isSizes && stock.sizes.length > available.length && (
-              <label className="flex items-center gap-2.5 min-h-[44px] text-sm">
-                <input type="checkbox" checked={showSoldOut} onChange={(e) => setShowSoldOut(e.target.checked)} className="w-[18px] h-[18px] accent-emerald-700" />
-                Mostrar tachadas las agotadas
-              </label>
-            )}
             {template === "nuevo" && available.length > 0 && (
               <label className="flex items-center gap-2.5 min-h-[44px] text-sm">
                 <input type="checkbox" checked={showSizes} onChange={(e) => setShowSizes(e.target.checked)} className="w-[18px] h-[18px] accent-emerald-700" />
@@ -329,7 +319,7 @@ export default function StudioPage() {
                     );
                   })}
                 </div>
-                <p className="text-xs text-gray-500">{isSizes && showSoldOut ? "Toca una talla para marcarla como agotada en la imagen." : "Toca una talla para quitarla de la imagen."} No cambia tu inventario.</p>
+                <p className="text-xs text-gray-500">Toca una talla para quitarla de la imagen. No cambia tu inventario.{drawn.length < sizes.length ? " Con más de 6 salen por rango, y si falta una en medio, el rango se parte." : ""}</p>
               </>
             )}
             {stock.total <= 0 && <p className="text-[13px] text-amber-900 bg-amber-50 rounded-lg px-3 py-2">No hay existencia{stock.color ? ` en ${stock.color}` : ""} según el inventario.</p>}

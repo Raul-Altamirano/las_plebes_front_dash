@@ -20,7 +20,7 @@ export interface StoryContent {
   tag?: { text: string; tone: "new" | "last" } | null;
   /** Renglón arriba de las tallas: "Solo quedan en:" */
   note?: string | null;
-  sizes?: StorySize[];
+  sizes?: string[];
   /** Tallas en grande (Lista de tallas) */
   bigSizes?: boolean;
   /**
@@ -29,25 +29,24 @@ export interface StoryContent {
    */
   cta: string | null;
 }
-/** off = agotada: sale tachada */
-export interface StorySize { text: string; off?: boolean }
+
 
 const TAG_COLOR = { new: ["#f1d9a7", "#3f2703"], last: ["#f2a08f", "#46110a"] } as const;
 const CHIP_GAP = 14;
 
-/** Acomoda las tallas en máximo 2 renglones (3 si van en grande); achica la letra y, si de plano no caben, dice cuántas faltan. */
-function fitSizes(ctx: CanvasRenderingContext2D, sizes: StorySize[], maxW: number, big = false) {
-  const h = big ? 100 : 68, maxRows = big ? 3 : 2;
+/** Acomoda las tallas en máximo 2 renglones; achica la letra y, si de plano no caben, dice cuántas faltan. */
+function fitSizes(ctx: CanvasRenderingContext2D, sizes: string[], maxW: number, big = false) {
+  const h = big ? 100 : 68, maxRows = 2;
   const fonts = big ? [56, 48, 40] : [38, 34, 30];
   const small = fonts[fonts.length - 1];
-  const layout = (list: StorySize[], font: number) => {
+  const layout = (list: string[], font: number) => {
     ctx.font = `700 ${font}px ${FONT}`;
-    const rows: (StorySize & { w: number })[][] = [];
+    const rows: { text: string; w: number }[][] = [];
     let used = Infinity;
-    for (const size of list) {
-      const w = Math.min(maxW, Math.max(h, ctx.measureText(size.text).width + (big ? 52 : 40)));
+    for (const text of list) {
+      const w = Math.min(maxW, Math.max(h, ctx.measureText(text).width + (big ? 52 : 40)));
       if (used + CHIP_GAP + w > maxW) { rows.push([]); used = -CHIP_GAP; }
-      rows[rows.length - 1].push({ ...size, w });
+      rows[rows.length - 1].push({ text, w });
       used += CHIP_GAP + w;
     }
     return rows;
@@ -57,7 +56,7 @@ function fitSizes(ctx: CanvasRenderingContext2D, sizes: StorySize[], maxW: numbe
     if (rows.length <= maxRows) return { rows, font, h };
   }
   for (let n = sizes.length - 1; n > 1; n--) {
-    const rows = layout([...sizes.slice(0, n), { text: `+${sizes.length - n}` }], small);
+    const rows = layout([...sizes.slice(0, n), `+${sizes.length - n}`], small);
     if (rows.length <= maxRows) return { rows, font: small, h };
   }
   return { rows: layout(sizes.slice(0, 1), small), font: small, h };
@@ -222,19 +221,15 @@ export function drawStory(canvas: HTMLCanvasElement, img: ImageBitmap | null, c:
   }
   if (chips) {
     ctx.font = `700 ${chips.font}px ${FONT}`;
+    ctx.strokeStyle = "#cfc4bb"; ctx.lineWidth = 3;
+    ctx.fillStyle = "#ffffff";
     ctx.textAlign = "center";
     chips.rows.forEach((row, r) => {
       let x = MARGIN;
       const top = chipsTop + r * (chips.h + CHIP_GAP);
-      for (const { text, w, off } of row) {
-        ctx.strokeStyle = off ? "#6b615a" : "#cfc4bb"; ctx.lineWidth = 3;
-        ctx.fillStyle = off ? "#8f857d" : "#ffffff";
+      for (const { text, w } of row) {
         ctx.beginPath(); ctx.roundRect(x + 1.5, top + 1.5, w - 3, chips.h - 3, 12); ctx.stroke();
         ctx.fillText(text, x + w / 2, top + chips.h / 2 + chips.font * 0.36, w - 16);
-        if (off) {
-          ctx.strokeStyle = "#b3a79e"; ctx.lineWidth = 4;
-          ctx.beginPath(); ctx.moveTo(x + 14, top + chips.h - 14); ctx.lineTo(x + w - 14, top + 14); ctx.stroke();
-        }
         x += w + CHIP_GAP;
       }
     });

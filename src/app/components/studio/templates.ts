@@ -20,6 +20,28 @@ export const hasSizes = (id: string | null) => id === "nuevo" || id === "ultimas
 
 export const NEW_TAGS = ["Nuevo ingreso", "Recién llegado", "Nuevo color"];
 
+const MAX_SIZES = 6;
+
+/**
+ * Tallas para imprimir, máximo 6. Si hay más, junta las seguidas: "25 al 30".
+ * "Seguidas" es según las tallas del producto (`all`): si falta una en medio, el rango se parte y no la promete.
+ */
+export function shortSizes(shown: string[], all: string[]): string[] {
+  if (shown.length <= MAX_SIZES) return shown;
+  const isNumber = (s: string) => /^\d+(\.\d+)?$/.test(s);
+  const runs: string[][] = [];
+  for (const size of all.filter((s) => shown.includes(s))) {
+    const run = runs[runs.length - 1];
+    const last = run?.[run.length - 1];
+    if (last && isNumber(last) && isNumber(size) && all.indexOf(size) === all.indexOf(last) + 1) run.push(size);
+    else runs.push([size]);
+  }
+  const join = (min: number) => runs.flatMap((r) => (r.length >= min ? [`${r[0]} al ${r[r.length - 1]}`] : r));
+  const wide = join(3);
+  const list = wide.length <= MAX_SIZES ? wide : join(2);
+  return list.length <= MAX_SIZES ? list : [...list.slice(0, MAX_SIZES - 1), "y más"];
+}
+
 export const pairs = (n: number) => `${n} ${n === 1 ? "par" : "pares"}`;
 const inStock = (v: { stock?: number }) => Math.max(0, Number(v.stock) || 0);
 
