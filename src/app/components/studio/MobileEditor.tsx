@@ -1,22 +1,24 @@
 // Editor de pantalla completa para celular: la historia, las herramientas en una columna aparte (no la tapan) y abajo las plantillas o los controles para mover.
 import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { BadgePercent, Images, Move, PanelBottom, Ruler, Search, Type, X } from "lucide-react";
+import { BadgePercent, Images, Move, Palette, Ruler, Search, Type, X } from "lucide-react";
 
 type Sheet = "product" | "photos" | "text" | "sizes" | "promo" | "publish";
+/** Controles que ocupan la barra de abajo */
+export type Bar = "move" | "color";
 const SLIDE_MS = 300;
 /** Alto de la historia: todo lo que quepa, dejando 74 px a un lado para las herramientas */
 const STORY_FIT = "min(100%, calc((100vw - 74px) * 16 / 9))";
 const TITLES: Record<Sheet, string> = { product: "Elige el producto", photos: "Fotos", text: "Texto y precio", sizes: "Tallas", promo: "Promo", publish: "¿Dónde la publicas?" };
 
-export function MobileEditor({ productName, templateName, styleName, preview, carousel, sheets, moving, onMoving, moveBar, onStyle, onClose, notice, closeKey }: {
-  productName: string; templateName: string; styleName: string;
+export function MobileEditor({ productName, templateName, preview, carousel, sheets, bar, onBar, bars, onClose, notice, closeKey }: {
+  productName: string; templateName: string;
   preview: ReactNode; carousel: ReactNode;
   /** Contenido de cada hoja; si falta una, su botón no sale */
   sheets: Partial<Record<Sheet, ReactNode>>;
-  /** Acercando y moviendo: la barra de abajo cambia por sus controles */
-  moving: boolean; onMoving: (m: boolean) => void; moveBar: ReactNode;
-  onStyle: () => void; onClose: () => void;
+  /** Moviendo o cambiando el color: la barra de abajo cambia por sus controles, sin tapar la historia */
+  bar: Bar | null; onBar: (b: Bar | null) => void; bars: Record<Bar, ReactNode>;
+  onClose: () => void;
   notice: string | null;
   /** Cambia al escoger producto o al confirmar la publicación: cierra la hoja */
   closeKey: string;
@@ -70,7 +72,7 @@ export function MobileEditor({ productName, templateName, styleName, preview, ca
 
   return createPortal(
     <div role="dialog" aria-modal="true" aria-label="Armar historia" className="fixed inset-0 z-40 bg-neutral-950 text-white flex flex-col"
-      onKeyDown={(e) => { if (e.key === "Escape") { if (open) hide(); else if (moving) onMoving(false); else onClose(); } }}>
+      onKeyDown={(e) => { if (e.key === "Escape") { if (open) hide(); else if (bar) onBar(null); else onClose(); } }}>
       <div className="flex-1 min-h-0 flex items-center justify-center gap-2.5 px-2.5 pt-[max(0.75rem,env(safe-area-inset-top))]">
         {/* Lo más grande que quepa a lo alto, dejando a un lado la columna de herramientas */}
         <div className="relative shrink-0 rounded-2xl overflow-hidden bg-gray-100" style={{ height: STORY_FIT, aspectRatio: "9 / 16" }}>
@@ -84,15 +86,16 @@ export function MobileEditor({ productName, templateName, styleName, preview, ca
           {tools.filter(([id]) => sheets[id]).map(([id, label, Icon]) => (
             <button key={id} type="button" aria-label={label} onClick={() => show(id)} className={tool}><Icon className="w-5 h-5" /></button>
           ))}
-          <button type="button" aria-label="Acercar y mover" aria-pressed={moving} onClick={() => onMoving(!moving)} className={moving ? tool.replace("bg-neutral-800 text-white", "bg-white text-neutral-900") : tool}><Move className="w-5 h-5" /></button>
-          <button type="button" aria-label={`Cambiar estilo. Ahora: ${styleName}`} onClick={onStyle} className={tool}><PanelBottom className="w-5 h-5" /></button>
+          {([["move", "Acercar y mover", Move], ["color", "Color y estilo", Palette]] as const).map(([id, label, Icon]) => (
+            <button key={id} type="button" aria-label={label} aria-pressed={bar === id} onClick={() => onBar(bar === id ? null : id)} className={bar === id ? tool.replace("bg-neutral-800 text-white", "bg-white text-neutral-900") : tool}><Icon className="w-5 h-5" /></button>
+          ))}
         </div>
       </div>
 
       {/* Mide lo mismo en los dos modos: la historia no brinca al cambiar */}
       <div className="shrink-0 pb-[env(safe-area-inset-bottom)]">
         <div className="h-[106px]">
-          {moving ? moveBar : (
+          {bar ? bars[bar] : (
             <div className="h-full flex items-center gap-3 pr-3">
               <div className="flex-1 min-w-0">{carousel}</div>
               <button type="button" onClick={() => show("publish")} className="shrink-0 h-12 px-6 rounded-full bg-emerald-600 text-white text-[15px] font-semibold">Publicar</button>
