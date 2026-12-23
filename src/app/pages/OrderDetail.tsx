@@ -19,6 +19,7 @@ import { useOrders, canTransition } from "../store/OrdersContext";
 import { useAuth } from "../store/AuthContext";
 import { OrderDTO, OrderStatus } from "../services/ordersApi";
 import { ordersApi } from "../services/ordersApi";
+import { OrderTotalsCard } from "../components/orders/OrderTotalsCard";
 
 // ─── Helpers (reutilizados de Orders.tsx) ────────────────────────────────────
 
@@ -598,38 +599,11 @@ export default function OrderDetail() {
           </div>
 
           {/* Totales */}
-          <div className="bg-white rounded-xl border border-gray-200 p-4 shadow-sm">
-            <div className="space-y-2">
-              <div className="flex justify-between text-sm">
-                <span className="text-gray-500">Subtotal</span>
-                <span className="text-gray-800">
-                  {fmt(Number(order.subtotal))}
-                </span>
-              </div>
-              {(order.discountTotal ?? 0) > 0 && (
-                <div className="flex justify-between text-sm">
-                  <span className="text-gray-500">Descuento</span>
-                  <span className="text-green-700">
-                    − {fmt(Number(order.discountTotal!))}
-                  </span>
-                </div>
-              )}
-              <div className="flex justify-between text-sm">
-                <span className="text-gray-500">Envío</span>
-                <span className="text-gray-800">
-                  {!order.shipping || order.shipping === 0
-                    ? "Gratis"
-                    : fmt(Number(order.shipping))}{" "}
-                </span>
-              </div>
-              <div className="flex justify-between text-base font-bold pt-2 border-t border-gray-200">
-                <span>Total</span>
-                <span className="text-gray-900">
-                  {fmt(Number(order.total))}
-                </span>
-              </div>
-            </div>
-          </div>
+          <OrderTotalsCard
+            order={order}
+            canEdit={hasPermission("order:update")}
+            onUpdated={setOrder}
+          />
         </div>
       </div>
     </div>
