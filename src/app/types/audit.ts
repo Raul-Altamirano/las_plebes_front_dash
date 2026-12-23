@@ -42,6 +42,7 @@ export type AuditAction =
   | 'COUPON_RESET_USEDCOUNT'
   | 'ORDER_CREATED'
   | 'ORDER_STATUS_CHANGED'
+  | 'ORDER_DISCOUNT_CHANGED'
   | 'ORDER_ITEM_ADDED'
   | 'ORDER_ITEM_REMOVED'
   | 'INVENTORY_DECREMENTED'
@@ -182,6 +183,7 @@ export const ACTION_LABELS: Record<AuditAction, string> = {
   COUPON_RESET_USEDCOUNT: 'Contador de uso de cupón reiniciado',
   ORDER_CREATED: 'Pedido creado',
   ORDER_STATUS_CHANGED: 'Estado de pedido cambiado',
+  ORDER_DISCOUNT_CHANGED: 'Descuento de pedido cambiado',
   ORDER_ITEM_ADDED: 'Artículo agregado al pedido',
   ORDER_ITEM_REMOVED: 'Artículo eliminado del pedido',
   INVENTORY_DECREMENTED: 'Inventario decrementado',

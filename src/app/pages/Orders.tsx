@@ -10,6 +10,7 @@ import { useAuth } from '../store/AuthContext';
 import { OrderStatus, OrderChannel, PaymentMethod } from '../services/ordersApi';
 import { useDebounce } from '../hooks/useDebounce';
 import { RefreshButton } from '../components/RefreshButton';
+import { OrdersSummaryCards } from '../components/orders/OrdersSummaryCards';
 
 // ─── Helpers de presentación ─────────────────────────────────────────────────
 
@@ -19,6 +20,7 @@ const STATUS_LABEL: Record<OrderStatus, string> = {
   PLACED:             'Confirmado',
   PAID:               'Pagado',
   READY_FOR_DELIVERY: 'Listo p/envío',
+  OUT_FOR_DELIVERY:   'En camino',
   DELIVERED:          'Entregado',
   FULFILLED:          'Surtido',
   COMPLETED:          'Completado',
@@ -33,6 +35,7 @@ const STATUS_COLOR: Record<OrderStatus, string> = {
   PLACED:             'bg-blue-100 text-blue-800',
   PAID:               'bg-indigo-100 text-indigo-800',
   READY_FOR_DELIVERY: 'bg-purple-100 text-purple-800',
+  OUT_FOR_DELIVERY:   'bg-sky-100 text-sky-800',
   DELIVERED:          'bg-teal-100 text-teal-800',
   FULFILLED:          'bg-teal-100 text-teal-800',
   COMPLETED:          'bg-green-100 text-green-800',
@@ -44,6 +47,9 @@ const STATUS_COLOR: Record<OrderStatus, string> = {
 const CHANNEL_LABEL: Record<OrderChannel, string> = {
   ONLINE: 'Online',
   MANUAL: 'Manual',
+  OFFLINE: 'Manual',
+  WHATSAPP: 'WhatsApp',
+  INSTAGRAM: 'Instagram',
 };
 
 const PM_LABEL: Record<PaymentMethod, string> = {
@@ -66,16 +72,30 @@ const fmtDate = (iso: string) =>
 
 const PAGE_SIZE = 20;
 
+// Atajos de periodo, con el día de México aunque el equipo esté en otra zona horaria
+const mxToday = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' });
+const daysAgo = (day: string, n: number) => {
+  const d = new Date(`${day}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - n);
+  return d.toISOString().slice(0, 10);
+};
+const PERIODS = [
+  { id: 'today', label: 'Hoy',      range: () => { const t = mxToday(); return [t, t]; } },
+  { id: 'week',  label: '7 días',   range: () => { const t = mxToday(); return [daysAgo(t, 6), t]; } },
+  { id: 'month', label: 'Este mes', range: () => { const t = mxToday(); return [`${t.slice(0, 8)}01`, t]; } },
+  { id: 'all',   label: 'Todo',     range: () => ['', ''] },
+] as const;
+
 const ALL_STATUSES: OrderStatus[] = [
   'DRAFT', 'HOLD_REVIEW', 'PLACED', 'PAID',
-  'READY_FOR_DELIVERY', 'DELIVERED', 'FULFILLED',
+  'READY_FOR_DELIVERY', 'OUT_FOR_DELIVERY', 'DELIVERED', 'FULFILLED',
   'COMPLETED', 'CANCELLED', 'REFUNDED',
 ];
 
 export default function Orders() {
   const navigate   = useNavigate();
   const { hasPermission } = useAuth();
-  const { orders, total, page, totalPages, loading, error, fetchOrders, lastFetch } = useOrders();
+  const { orders, total, page, totalPages, loading, error, fetchOrders, lastFetch, summary } = useOrders();
 
   // Filtros locales
   const [search,        setSearch]        = useState('');
@@ -103,6 +123,7 @@ export default function Orders() {
         toDate:        toDate         || undefined,
         page:          p,
         limit:         PAGE_SIZE,
+        summary:       true,
       }, { force });
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -156,6 +177,29 @@ export default function Orders() {
           )}
         </div>
       </div>
+
+      {/* Periodo + resumen de totales (respetan todos los filtros) */}
+      <div className="flex flex-wrap gap-2">
+        {PERIODS.map(p => {
+          const [from, to] = p.range();
+          const active = fromDate === from && toDate === to;
+          return (
+            <button
+              key={p.id}
+              type="button"
+              aria-pressed={active}
+              onClick={() => { setFromDate(from); setToDate(to); setCurrentPage(1); }}
+              className={`px-3 py-1.5 rounded-lg text-sm border transition
+                ${active
+                  ? 'bg-gray-900 border-gray-900 text-white'
+                  : 'bg-white border-gray-300 text-gray-600 hover:bg-gray-50'}`}
+            >
+              {p.label}
+            </button>
+          );
+        })}
+      </div>
+      <OrdersSummaryCards summary={summary} loading={loading} onOpenOrder={id => navigate(`/orders/${id}`)} />
 
       {/* Barra de búsqueda + toggle filtros */}
       <div className="flex gap-2">
