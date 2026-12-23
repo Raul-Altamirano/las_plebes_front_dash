@@ -3,17 +3,18 @@ import { compareSize } from "../planning/VariantPicker";
 import { normalize } from "../../types/storefront";
 import type { Product, ProductVariant } from "../../types/product";
 
-export type StoryTemplate = "precio" | "nuevo" | "ultimas" | "tallas";
+export type StoryTemplate = "precio" | "nuevo" | "ultimas" | "tallas" | "promo";
 
 /** El id se guarda con cada historia: no cambiarlo */
 export const TEMPLATES: { id: StoryTemplate; label: string }[] = [
   { id: "precio", label: "Producto con precio" },
+  { id: "promo", label: "Promo o cupón" },
   { id: "nuevo", label: "Nuevo ingreso" },
   { id: "ultimas", label: "Últimas piezas" },
   { id: "tallas", label: "Lista de tallas" },
 ];
 /** Se ven en el carrusel, apagadas */
-export const SOON: { id: string; label: string }[] = [{ id: "promo", label: "Promo o cupón" }];
+export const SOON: { id: string; label: string }[] = [];
 export const templateLabel = (id: string) => TEMPLATES.find((t) => t.id === id)?.label ?? id;
 export const asTemplate = (id: string | null | undefined): StoryTemplate => TEMPLATES.find((t) => t.id === id)?.id ?? "precio";
 

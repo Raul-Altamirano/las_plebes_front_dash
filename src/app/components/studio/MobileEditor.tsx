@@ -1,13 +1,13 @@
 // Editor de pantalla completa para celular: la historia, las herramientas en una columna aparte (no la tapan) y abajo las plantillas o los controles para mover.
 import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { Images, Move, PanelBottom, Ruler, Search, Type, X } from "lucide-react";
+import { BadgePercent, Images, Move, PanelBottom, Ruler, Search, Type, X } from "lucide-react";
 
-type Sheet = "product" | "photos" | "text" | "sizes" | "publish";
+type Sheet = "product" | "photos" | "text" | "sizes" | "promo" | "publish";
 const SLIDE_MS = 300;
 /** Alto de la historia: todo lo que quepa, dejando 74 px a un lado para las herramientas */
 const STORY_FIT = "min(100%, calc((100vw - 74px) * 16 / 9))";
-const TITLES: Record<Sheet, string> = { product: "Elige el producto", photos: "Fotos", text: "Texto y precio", sizes: "Tallas", publish: "¿Dónde la publicas?" };
+const TITLES: Record<Sheet, string> = { product: "Elige el producto", photos: "Fotos", text: "Texto y precio", sizes: "Tallas", promo: "Promo", publish: "¿Dónde la publicas?" };
 
 export function MobileEditor({ productName, templateName, styleName, preview, carousel, sheets, moving, onMoving, moveBar, onStyle, onClose, notice, closeKey }: {
   productName: string; templateName: string; styleName: string;
@@ -66,7 +66,7 @@ export function MobileEditor({ productName, templateName, styleName, preview, ca
   useEffect(() => { setToast(true); const id = setTimeout(() => setToast(false), 1400); return () => clearTimeout(id); }, [templateName]);
 
   const tool = "w-11 h-11 shrink-0 rounded-full flex items-center justify-center bg-neutral-800 text-white active:bg-neutral-700";
-  const tools: [Sheet, string, typeof Type][] = [["photos", "Fotos", Images], ["text", "Texto y precio", Type], ["sizes", "Tallas", Ruler]];
+  const tools: [Sheet, string, typeof Type][] = [["promo", "Promo", BadgePercent], ["photos", "Fotos", Images], ["text", "Texto y precio", Type], ["sizes", "Tallas", Ruler]];
 
   return createPortal(
     <div role="dialog" aria-modal="true" aria-label="Armar historia" className="fixed inset-0 z-40 bg-neutral-950 text-white flex flex-col"

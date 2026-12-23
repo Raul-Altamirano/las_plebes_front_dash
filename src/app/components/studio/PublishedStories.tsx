@@ -50,7 +50,8 @@ function netText(n: PublishedNetwork, now: number) {
 function oldImage(s: PublishedStory) {
   const price = s.price !== null ? `el precio de ese día (${money(s.price)})` : null;
   const sizes = hasSizes(s.template) ? "las tallas que había" : null;
-  const what = [price, sizes].filter(Boolean).join(" y ");
+  const until = s.template === "promo" ? "la vigencia de la promo" : null;
+  const what = [price, sizes, until].filter(Boolean).join(" y ");
   return what ? `La imagen lleva impreso ${what}. Si cambió algo, usa "Editar antes".` : undefined;
 }
 

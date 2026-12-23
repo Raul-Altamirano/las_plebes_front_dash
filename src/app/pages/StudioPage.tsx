@@ -1,7 +1,7 @@
 // src/app/pages/StudioPage.tsx
 // Estudio de contenido (Marketing › Estudio): elegir producto, armar y publicar una historia en IG y FB.
 //
-// Historia de foto con cuatro plantillas: producto con precio, nuevo ingreso, últimas piezas y lista de tallas. Lo demás sale como "Pronto".
+// Historia de foto con cinco plantillas: producto con precio, nuevo ingreso, últimas piezas, lista de tallas y promo. Lo demás sale como "Pronto".
 // Dos pestañas: Crear y Publicadas (?tab=publicadas).
 // Escritorio: una tarjeta (producto y vista previa | plantillas y formulario).
 // Celular: editor de pantalla completa (?editar=1), así "atrás" lo cierra sin perder lo armado.
@@ -21,6 +21,10 @@ import { MobileMoveBar, MoveBar, StoryPreview, StoryThumb, ZoomBar, useDesktop, 
 import { TemplateCarousel } from "../components/studio/TemplateCarousel";
 import { START_VIEW, drawStory, loadPhoto, toJpg, type PhotoView, type Placement, type StoryContent, type StoryStyle } from "../components/studio/storyImage";
 import { NEW_TAGS, asTemplate, templateLabel, pairs, shortSizes, stockLabel, stockOfPhoto, totalStock, type StoryTemplate } from "../components/studio/templates";
+import { PromoField, type DirectDraft, type PromoKind } from "../components/studio/PromoField";
+import { couponOptions, directOffer, offerNotice, untilLabel } from "../components/studio/promo";
+import { useCoupons } from "../store/CouponsContext";
+import { usePromotions } from "../store/PromotionsContext";
 import { ProductList, pesos } from "../components/storefront/PhotoPicker";
 import { Thumb } from "../components/planning/Thumb";
 import { useAuth } from "../store/AuthContext";
@@ -55,9 +59,8 @@ const savedStyle = (): StoryStyle => {
 
 /** Con lo que se dibujan las plantillas antes de elegir producto */
 const SAMPLE = { title: "Tu producto", price: "$1,299", sizes: ["23", "24", "25"] };
-const TAG_OF: Record<string, StoryContent["tag"]> = {
-  ultimas: { text: "Últimas piezas", tone: "last" }, promo: { text: "Promo", tone: "new" },
-};
+const TAG_OF: Record<string, StoryContent["tag"]> = { ultimas: { text: "Últimas piezas", tone: "last" } };
+const SAMPLE_PROMO = { tag: { text: "15% de descuento", tone: "promo" as const }, price: "$1,104", oldPrice: "$1,299" };
 
 /** "1,299.50" → 1299.5 · vacío o inválido → null */
 const parsePrice = (s: string) => {
@@ -91,7 +94,12 @@ export default function StudioPage() {
   const [priceText, setPriceText] = useState("");
   const [showPrice, setShowPrice] = useState(true);
   const [tag, setTag] = useState(NEW_TAGS[0]);
-  const [showSizes, setShowSizes] = useState(true);
+  const [newSizes, setNewSizes] = useState(true);
+  const [promoSizes, setPromoSizes] = useState(false); // en Promo las tallas van apagadas: ya lleva precio, código y fecha
+  const [kind, setKind] = useState<PromoKind>("coupon");
+  const [showUntil, setShowUntil] = useState(true);
+  const [couponId, setCouponId] = useState<string | null>(null);
+  const [direct, setDirect] = useState<DirectDraft>({ mode: "percent", value: "", until: "" });
   const [hiddenSizes, setHiddenSizes] = useState<string[]>([]);
   const [cta, setCta] = useState<Cta>("reply");
   const [phone, setPhone] = useState(savedPhone);
@@ -144,8 +152,27 @@ export default function StudioPage() {
   const isPrice = template === "precio";
   const isLast = template === "ultimas";
   const isSizes = template === "tallas";
+  const isPromo = template === "promo";
+  const showSizes = isPromo ? promoSizes : newSizes;
+  const setShowSizes = isPromo ? setPromoSizes : setNewSizes;
   const withPrice = isPrice || showPrice; // en "Producto con precio" no se puede quitar
-  const price = withPrice ? parsePrice(priceText) : null;
+
+  // Promo: los cupones se piden hasta que se usa la plantilla
+  const promotions = usePromotions(), coupons = useCoupons();
+  const canCoupons = hasPermission("coupon:read") && hasPermission("promo:read");
+  useEffect(() => { if (isPromo && canCoupons) { promotions.ensureLoaded(); coupons.ensureLoaded(); } });
+  // El cupón se calcula con el precio del catálogo, como al pagar; el directo, con el que se escriba
+  const options = useMemo(
+    () => (product && isPromo ? couponOptions(coupons.coupons, promotions.promotions, product, storePrice(product), now) : []),
+    [product, isPromo, coupons.coupons, promotions.promotions, now],
+  );
+  const coupon = options.find((o) => o.offer && o.coupon.id === couponId) ?? options.find((o) => o.offer) ?? null;
+  const offer = useMemo(
+    () => (kind === "coupon" ? coupon?.offer ?? null : directOffer(parsePrice(priceText), direct.mode, parsePrice(direct.value), direct.until)),
+    [kind, coupon, priceText, direct],
+  );
+  const promoReady = !!promotions.lastFetch && !!coupons.lastFetch;
+  const price = !withPrice ? null : isPromo ? offer?.after ?? null : parsePrice(priceText);
   const stock = useMemo(() => (product ? stockOfPhoto(product, photo) : null), [product, photo]);
   // Al cambiar de color, las tallas que se quitaron ya no aplican
   useEffect(() => { setHiddenSizes([]); }, [product?.id, stock?.color]);
@@ -161,12 +188,15 @@ export default function StudioPage() {
   const contentOf = useCallback((t: string): StoryContent => {
     const last = t === "ultimas";
     const list = !product ? SAMPLE.sizes : drawn;
-    const showList = last || t === "tallas" || (t === "nuevo" && showSizes);
+    const showList = last || t === "tallas" || (t === "nuevo" && newSizes) || (t === "promo" && promoSizes);
+    const promo = t !== "promo" ? null : !product ? SAMPLE_PROMO
+      : offer ? { tag: { text: offer.label, tone: "promo" as const }, price: priceLabel(offer.after), oldPrice: priceLabel(offer.before) }
+      : { tag: { text: "Promo", tone: "promo" as const }, price: priceLabel(parsePrice(priceText)), oldPrice: null };
     const one = !product ? false : sizes.length === 1;
     const total = stock?.total ?? 0;
     return {
       title: product ? title : SAMPLE.title,
-      price: !product ? SAMPLE.price : t === "precio" || showPrice ? priceLabel(parsePrice(priceText)) : "",
+      price: promo ? (showPrice || !product ? promo.price : "") : !product ? SAMPLE.price : t === "precio" || showPrice ? priceLabel(parsePrice(priceText)) : "",
       cta: ctaText, style, handle: showHandle ? handle : null, bigSizes: t === "tallas",
       sizes: showList ? list : [],
       note: !showList ? null
@@ -174,9 +204,12 @@ export default function StudioPage() {
         // Producto sin tallas (bolsas, cintos): dice cuántas piezas quedan
         : last && !available.length && total > 0 ? (total === 1 ? "Solo queda 1 pieza" : `Solo quedan ${total} piezas`)
         : null,
-      tag: t === "nuevo" ? { text: tag, tone: "new" } : TAG_OF[t] ?? null,
+      oldPrice: promo && showPrice ? promo.oldPrice : null,
+      code: t === "promo" && product ? offer?.code ?? null : null,
+      until: t === "promo" && product && showUntil && offer?.endsAt ? untilLabel(offer.endsAt) : null,
+      tag: promo ? promo.tag : t === "nuevo" ? { text: tag, tone: "new" } : TAG_OF[t] ?? null,
     };
-  }, [product, title, priceText, showPrice, ctaText, style, showHandle, handle, drawn, sizes, showSizes, stock, available, tag]);
+  }, [product, title, priceText, showPrice, ctaText, style, showHandle, handle, drawn, sizes, newSizes, promoSizes, offer, showUntil, stock, available, tag]);
   const content = useMemo(() => contentOf(template), [contentOf, template]);
   // Las miniaturas siguen a la foto un instante después, para que moverla se sienta fluido
   const thumbView = useDeferredValue(view);
@@ -225,6 +258,9 @@ export default function StudioPage() {
     : imgError ? imgError
     : !img ? "Cargando la foto…"
     : !title.trim() ? "Escribe el texto principal."
+    : isPromo && kind === "coupon" && canCoupons && !promoReady ? (promotions.error || coupons.error ? "No se pudieron cargar tus cupones." : "Cargando tus cupones…")
+    : isPromo && !offer ? (kind === "coupon" ? "Ningún cupón sirve para este producto." : !parsePrice(priceText) ? "Escribe el precio." : parsePrice(direct.value) ? "El descuento debe dejar un precio menor y mayor a $0." : "Escribe el descuento.")
+    : isPromo && offer?.endsAt && offer.endsAt < now ? "La promo ya terminó. Cambia la fecha."
     : withPrice && price === null ? (isPrice ? "Escribe el precio." : "Escribe el precio o quítalo.")
     : isSizes && stock && !stock.sizes.length ? "Este producto no tiene tallas."
     : (isLast || isSizes) && stock && stock.total <= 0 ? (stock.color ? `Ya no hay existencia en ${stock.color}. Elige otra foto o producto.` : "Este producto ya no tiene existencia.")
@@ -308,7 +344,7 @@ export default function StudioPage() {
             <p className="text-sm font-semibold">Tallas con existencia{stock.color ? ` en ${stock.color}` : ""}</p>
             <RefreshButton status={productsStatus} lastFetch={productsFetch} onRefresh={refreshProducts} />
           </div>
-          {template === "nuevo" && available.length > 0 && (
+          {(template === "nuevo" || isPromo) && available.length > 0 && (
             <label className="flex items-center gap-2.5 min-h-[44px] text-sm">
               <input type="checkbox" checked={showSizes} onChange={(e) => setShowSizes(e.target.checked)} className="w-[18px] h-[18px] accent-emerald-700" />
               Mostrar las tallas en la imagen
@@ -340,14 +376,21 @@ export default function StudioPage() {
       {!isPrice && (
         <label className="flex items-center gap-2.5 min-h-[44px] text-sm">
           <input type="checkbox" checked={showPrice} onChange={(e) => setShowPrice(e.target.checked)} className="w-[18px] h-[18px] accent-emerald-700" />
-          Mostrar el precio
+          {isPromo ? "Mostrar el precio de antes y el de ahora" : "Mostrar el precio"}
         </label>
       )}
-      {withPrice && <label className="flex flex-col gap-1.5 text-sm font-semibold max-w-[200px]">
-        Precio
+      {(isPromo ? kind === "direct" : withPrice) && <label className="flex flex-col gap-1.5 text-sm font-semibold max-w-[200px]">
+        {isPromo ? "Precio normal" : "Precio"}
         <input value={priceText} inputMode="decimal" placeholder="Ej. 1299" onChange={(e) => setPriceText(e.target.value)} className="min-h-[44px] border border-gray-200 rounded-lg px-3 text-base lg:text-sm font-normal" />
       </label>}
     </>
+  );
+  const promoField = isPromo && product && (
+    <PromoField kind={kind} onKind={setKind} options={options} coupon={coupon} onCoupon={setCouponId} canCoupons={canCoupons}
+      status={promotions.loading || coupons.loading ? "loading" : promotions.error || coupons.error ? "error" : promoReady ? "ready" : "idle"}
+      error={promotions.error ?? coupons.error} lastFetch={promoReady ? Math.min(promotions.lastFetch!, coupons.lastFetch!) : null}
+      onRefresh={async () => { await Promise.all([promotions.refresh(), coupons.refresh()]); }}
+      direct={direct} onDirect={setDirect} offer={offer} money={priceLabel} showUntil={showUntil} onShowUntil={setShowUntil} />
   );
   const closingFields = (
     <>
@@ -460,7 +503,7 @@ export default function StudioPage() {
           <p aria-live="polite" className="text-center text-sm font-semibold text-gray-900">{templateLabel(template)}</p>
         </div>
         <fieldset disabled={!product} className="space-y-4 disabled:opacity-50">
-          {textField}{tagField}{sizesField}{priceField}{closingFields}
+          {textField}{tagField}{promoField}{isPromo ? <>{priceField}{sizesField}</> : <>{sizesField}{priceField}</>}{closingFields}
         </fieldset>
         <div className="border-t border-gray-100 pt-4">{destinations}</div>
         <div className="sticky bottom-0 -mx-1 px-1 py-3 bg-white border-t border-gray-100 flex items-center justify-end gap-3">
@@ -523,7 +566,8 @@ export default function StudioPage() {
           sheets={{
             product: productList(false, "max-h-[40dvh]"),
             photos: photoStrip,
-            text: <>{textField}{tagField}{priceField}{closingFields}</>,
+            promo: isPromo ? <>{promoField}{priceField}</> : undefined,
+            text: <>{textField}{tagField}{!isPromo && priceField}{closingFields}</>,
             sizes: sizesField || undefined,
             publish: <>{destinations}{missing && <p className="text-sm text-gray-600">{missing}</p>}{publishButton("w-full min-h-[48px] text-[15px]")}</>,
           }} />
@@ -531,7 +575,8 @@ export default function StudioPage() {
 
       {dest && (
         <PublishDialog open={!!toPublish} onClose={(sent) => (sent ? finish() : setToPublish(null))} image={toPublish}
-          networks={networks} destination={dest} product={product && { id: product.id, name: product.name }} price={price} template={template} />
+          networks={networks} destination={dest} product={product && { id: product.id, name: product.name }} price={price} template={template}
+          notice={isPromo && offer ? offerNotice(offer, kind === "coupon" ? coupon?.usesLeft ?? null : null, now) : undefined} />
       )}
     </div>
   );

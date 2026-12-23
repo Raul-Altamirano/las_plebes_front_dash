@@ -34,7 +34,11 @@ export interface StoryContent {
   /** Va arriba: "@tienda". null = no se muestra */
   handle: string | null;
   /** Etiqueta arriba del título: "Nuevo ingreso", "Últimas piezas" */
-  tag?: { text: string; tone: "new" | "last" } | null;
+  tag?: { text: string; tone: "new" | "last" | "promo" } | null;
+  /** Promo: precio anterior (tachado), código del cupón y vigencia */
+  oldPrice?: string | null;
+  code?: string | null;
+  until?: string | null;
   /** Renglón arriba de las tallas: "Solo quedan en:" */
   note?: string | null;
   sizes?: string[];
@@ -49,8 +53,9 @@ export interface StoryContent {
 }
 
 
-const TAG_COLOR = { new: ["#f1d9a7", "#3f2703"], last: ["#f2a08f", "#46110a"] } as const;
+const TAG_COLOR = { new: ["#f1d9a7", "#3f2703"], last: ["#f2a08f", "#46110a"], promo: ["#a9dfc6", "#04342c"] } as const;
 const CHIP_GAP = 14;
+const CODE_H = 78;
 
 /** Acomoda las tallas en máximo 2 renglones; achica la letra y, si de plano no caben, dice cuántas faltan. */
 function fitSizes(ctx: CanvasRenderingContext2D, sizes: string[], maxW: number, big = false) {
@@ -283,7 +288,10 @@ export function drawStory(canvas: HTMLCanvasElement, img: ImageBitmap | null, c:
 
   // 1. Acomodo de abajo hacia arriba: cierre, precio, tallas, título y etiqueta
   const ctaY = BOTTOM - (c.style === "card" ? 52 : 0);
-  const priceY = ctaY - (c.cta ? 108 : 0);
+  // Promo: vigencia y código van entre el precio y el cierre
+  const untilY = ctaY - (c.cta ? 108 : 0);
+  const codeTop = (c.until ? untilY - 54 : untilY + 4) - CODE_H;
+  const priceY = c.code ? codeTop - 34 : c.until ? untilY - 66 : untilY;
   let y = priceY - (c.price ? 118 : 0); // línea base de lo que sigue
   const chips = c.sizes?.length ? fitSizes(ctx, c.sizes, maxW, c.bigSizes) : null;
   const chipsH = chips ? chips.rows.length * chips.h + (chips.rows.length - 1) * CHIP_GAP : 0;
@@ -357,9 +365,42 @@ export function drawStory(canvas: HTMLCanvasElement, img: ImageBitmap | null, c:
     ctx.textAlign = "left";
   }
   if (c.price) {
-    ctx.font = `800 104px ${FONT}`;
+    let size = 104, w = 0, oldW = 0;
+    for (; ; size -= 4) {
+      ctx.font = `800 ${size}px ${FONT}`; w = ctx.measureText(c.price).width;
+      ctx.font = `500 ${size * 0.48}px ${FONT}`; oldW = c.oldPrice ? ctx.measureText(c.oldPrice).width : 0;
+      if (!oldW || w + 30 + oldW <= maxW || size <= 64) break;
+    }
+    ctx.font = `800 ${size}px ${FONT}`;
     ctx.fillStyle = "#ffffff";
     ctx.fillText(c.price, MARGIN, priceY, maxW);
+    if (c.oldPrice) {
+      const x = MARGIN + w + 30;
+      ctx.font = `500 ${size * 0.48}px ${FONT}`;
+      ctx.fillStyle = "#cfc4bb";
+      ctx.fillText(c.oldPrice, x, priceY);
+      ctx.fillRect(x - 6, priceY - size * 0.18, oldW + 12, 5);
+    }
+  }
+  if (c.code) {
+    ctx.font = `500 38px ${FONT}`;
+    ctx.fillStyle = "#d8cfc7";
+    ctx.fillText("Con el código", MARGIN, codeTop + CODE_H / 2 + 13);
+    const x = MARGIN + ctx.measureText("Con el código").width + 26, room = STORY_W - MARGIN - x;
+    let size = 46;
+    do ctx.font = `800 ${size}px ${FONT}`; while (ctx.measureText(c.code).width > room - 48 && (size -= 2) > 20);
+    const w = Math.min(room, ctx.measureText(c.code).width + 48);
+    ctx.strokeStyle = "#a9dfc6"; ctx.lineWidth = 4;
+    ctx.setLineDash([14, 10]);
+    ctx.beginPath(); ctx.roundRect(x, codeTop + 2, w, CODE_H - 4, 14); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = "#ffffff";
+    ctx.fillText(c.code, x + 24, codeTop + CODE_H / 2 + size * 0.36, w - 40);
+  }
+  if (c.until) {
+    ctx.font = `500 38px ${FONT}`;
+    ctx.fillStyle = "#d8cfc7";
+    ctx.fillText(c.until, MARGIN, untilY, maxW);
   }
   if (c.cta) {
     let size = 42;
