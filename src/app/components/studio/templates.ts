@@ -3,16 +3,20 @@ import { compareSize } from "../planning/VariantPicker";
 import { normalize } from "../../types/storefront";
 import type { Product, ProductVariant } from "../../types/product";
 
-export type StoryTemplate = "precio" | "nuevo" | "ultimas";
+export type StoryTemplate = "precio" | "nuevo" | "ultimas" | "tallas";
 
 /** El id se guarda con cada historia: no cambiarlo */
 export const TEMPLATES: { id: StoryTemplate; label: string }[] = [
   { id: "precio", label: "Producto con precio" },
   { id: "nuevo", label: "Nuevo ingreso" },
   { id: "ultimas", label: "Últimas piezas" },
+  { id: "tallas", label: "Lista de tallas" },
 ];
 export const templateLabel = (id: string) => TEMPLATES.find((t) => t.id === id)?.label ?? id;
 export const asTemplate = (id: string | null | undefined): StoryTemplate => TEMPLATES.find((t) => t.id === id)?.id ?? "precio";
+
+/** Plantillas con tallas impresas: la imagen se queda con las de ese día */
+export const hasSizes = (id: string | null) => id === "nuevo" || id === "ultimas" || id === "tallas";
 
 export const NEW_TAGS = ["Nuevo ingreso", "Recién llegado", "Nuevo color"];
 
@@ -34,7 +38,7 @@ export interface PhotoStock {
   color: string | null;
   /** La foto no dice el color y el producto tiene varios: se juntan todos */
   mixed: boolean;
-  /** Tallas con existencia, ordenadas */
+  /** Todas las tallas dadas de alta, ordenadas; las agotadas van con stock 0 */
   sizes: { size: string; stock: number }[];
   total: number;
 }
@@ -52,7 +56,7 @@ export function stockOfPhoto(p: Product, url: string | null): PhotoStock {
   const bySize = new Map<string, number>();
   for (const v of variants) {
     const size = v.size?.trim();
-    if (size && inStock(v)) bySize.set(size, (bySize.get(size) ?? 0) + inStock(v));
+    if (size) bySize.set(size, (bySize.get(size) ?? 0) + inStock(v));
   }
   return {
     color: group?.colorName || (colors.size === 1 ? variants[0]?.color || null : null),

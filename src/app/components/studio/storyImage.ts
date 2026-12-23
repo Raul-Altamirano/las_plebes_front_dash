@@ -1,4 +1,4 @@
-// Arma la historia (producto con precio, nuevo ingreso o últimas piezas) en el navegador: 1080 × 1920, JPG.
+// Arma la historia (producto con precio, nuevo ingreso, últimas piezas o lista de tallas) en el navegador: 1080 × 1920, JPG.
 // El texto va impreso porque la API de Instagram no permite stickers.
 // Lo importante queda entre TOP y BOTTOM: arriba y abajo la app encima su propia interfaz.
 // Dos estilos: "card" (tarjeta sobre el fondo de la foto) y "panel" (oscuro hasta abajo).
@@ -13,42 +13,54 @@ const DARK = "20,16,14";
 
 export type StoryStyle = "card" | "panel";
 export interface StoryContent {
-  title: string; price: string; whatsapp: boolean; style: StoryStyle;
+  title: string; price: string; style: StoryStyle;
   /** Va arriba: "@tienda". null = no se muestra */
   handle: string | null;
   /** Etiqueta arriba del título: "Nuevo ingreso", "Últimas piezas" */
   tag?: { text: string; tone: "new" | "last" } | null;
   /** Renglón arriba de las tallas: "Solo quedan en:" */
   note?: string | null;
-  sizes?: string[];
+  sizes?: StorySize[];
+  /** Tallas en grande (Lista de tallas) */
+  bigSizes?: boolean;
+  /**
+   * Renglón de cierre: "Para comprar, responde esta historia". Va como texto y no como botón:
+   * la API no permite links en historias y un botón que no se puede tocar confunde.
+   */
+  cta: string | null;
 }
+/** off = agotada: sale tachada */
+export interface StorySize { text: string; off?: boolean }
 
 const TAG_COLOR = { new: ["#f1d9a7", "#3f2703"], last: ["#f2a08f", "#46110a"] } as const;
-const CHIP_H = 68, CHIP_GAP = 14;
+const CHIP_GAP = 14;
 
-/** Acomoda las tallas en máximo 2 renglones; achica la letra y, si de plano no caben, dice cuántas faltan. */
-function fitSizes(ctx: CanvasRenderingContext2D, sizes: string[], maxW: number) {
-  const layout = (list: string[], font: number) => {
+/** Acomoda las tallas en máximo 2 renglones (3 si van en grande); achica la letra y, si de plano no caben, dice cuántas faltan. */
+function fitSizes(ctx: CanvasRenderingContext2D, sizes: StorySize[], maxW: number, big = false) {
+  const h = big ? 100 : 68, maxRows = big ? 3 : 2;
+  const fonts = big ? [56, 48, 40] : [38, 34, 30];
+  const small = fonts[fonts.length - 1];
+  const layout = (list: StorySize[], font: number) => {
     ctx.font = `700 ${font}px ${FONT}`;
-    const rows: { text: string; w: number }[][] = [];
+    const rows: (StorySize & { w: number })[][] = [];
     let used = Infinity;
-    for (const text of list) {
-      const w = Math.min(maxW, Math.max(CHIP_H, ctx.measureText(text).width + 40));
+    for (const size of list) {
+      const w = Math.min(maxW, Math.max(h, ctx.measureText(size.text).width + (big ? 52 : 40)));
       if (used + CHIP_GAP + w > maxW) { rows.push([]); used = -CHIP_GAP; }
-      rows[rows.length - 1].push({ text, w });
+      rows[rows.length - 1].push({ ...size, w });
       used += CHIP_GAP + w;
     }
     return rows;
   };
-  for (const font of [38, 34, 30]) {
+  for (const font of fonts) {
     const rows = layout(sizes, font);
-    if (rows.length <= 2) return { rows, font };
+    if (rows.length <= maxRows) return { rows, font, h };
   }
   for (let n = sizes.length - 1; n > 1; n--) {
-    const rows = layout([...sizes.slice(0, n), `+${sizes.length - n}`], 30);
-    if (rows.length <= 2) return { rows, font: 30 };
+    const rows = layout([...sizes.slice(0, n), { text: `+${sizes.length - n}` }], small);
+    if (rows.length <= maxRows) return { rows, font: small, h };
   }
-  return { rows: layout(sizes.slice(0, 1), 30), font: 30 };
+  return { rows: layout(sizes.slice(0, 1), small), font: small, h };
 }
 
 /** Baja la foto con CORS. `reload` evita la copia en caché de los <img>, que no trae el permiso. */
@@ -146,12 +158,12 @@ export function drawStory(canvas: HTMLCanvasElement, img: ImageBitmap | null, c:
   ctx.textAlign = "left";
   const maxW = STORY_W - MARGIN * 2;
 
-  // 1. Acomodo de abajo hacia arriba: botón, precio, tallas, título y etiqueta
-  const buttonY = BOTTOM - (c.style === "card" ? 48 : 0);
-  const priceY = buttonY - (c.whatsapp ? 136 : 0);
+  // 1. Acomodo de abajo hacia arriba: cierre, precio, tallas, título y etiqueta
+  const ctaY = BOTTOM - (c.style === "card" ? 52 : 0);
+  const priceY = ctaY - (c.cta ? 108 : 0);
   let y = priceY - (c.price ? 118 : 0); // línea base de lo que sigue
-  const chips = c.sizes?.length ? fitSizes(ctx, c.sizes, maxW) : null;
-  const chipsH = chips ? chips.rows.length * CHIP_H + (chips.rows.length - 1) * CHIP_GAP : 0;
+  const chips = c.sizes?.length ? fitSizes(ctx, c.sizes, maxW, c.bigSizes) : null;
+  const chipsH = chips ? chips.rows.length * chips.h + (chips.rows.length - 1) * CHIP_GAP : 0;
   const chipsTop = y - 8 - chipsH;
   if (chips) y = chipsTop - 26;
   const noteY = y;
@@ -210,15 +222,19 @@ export function drawStory(canvas: HTMLCanvasElement, img: ImageBitmap | null, c:
   }
   if (chips) {
     ctx.font = `700 ${chips.font}px ${FONT}`;
-    ctx.strokeStyle = "#cfc4bb"; ctx.lineWidth = 3;
-    ctx.fillStyle = "#ffffff";
     ctx.textAlign = "center";
     chips.rows.forEach((row, r) => {
       let x = MARGIN;
-      const top = chipsTop + r * (CHIP_H + CHIP_GAP);
-      for (const { text, w } of row) {
-        ctx.beginPath(); ctx.roundRect(x + 1.5, top + 1.5, w - 3, CHIP_H - 3, 12); ctx.stroke();
-        ctx.fillText(text, x + w / 2, top + CHIP_H / 2 + chips.font * 0.36, w - 16);
+      const top = chipsTop + r * (chips.h + CHIP_GAP);
+      for (const { text, w, off } of row) {
+        ctx.strokeStyle = off ? "#6b615a" : "#cfc4bb"; ctx.lineWidth = 3;
+        ctx.fillStyle = off ? "#8f857d" : "#ffffff";
+        ctx.beginPath(); ctx.roundRect(x + 1.5, top + 1.5, w - 3, chips.h - 3, 12); ctx.stroke();
+        ctx.fillText(text, x + w / 2, top + chips.h / 2 + chips.font * 0.36, w - 16);
+        if (off) {
+          ctx.strokeStyle = "#b3a79e"; ctx.lineWidth = 4;
+          ctx.beginPath(); ctx.moveTo(x + 14, top + chips.h - 14); ctx.lineTo(x + w - 14, top + 14); ctx.stroke();
+        }
         x += w + CHIP_GAP;
       }
     });
@@ -229,13 +245,13 @@ export function drawStory(canvas: HTMLCanvasElement, img: ImageBitmap | null, c:
     ctx.fillStyle = "#ffffff";
     ctx.fillText(c.price, MARGIN, priceY, maxW);
   }
-  if (c.whatsapp) {
-    ctx.font = `700 42px ${FONT}`;
-    const label = "Pídelo por WhatsApp";
-    ctx.fillStyle = "#ffffff";
-    ctx.beginPath(); ctx.roundRect(MARGIN, buttonY - 92, ctx.measureText(label).width + 88, 92, 46); ctx.fill();
-    ctx.fillStyle = "#171412";
-    ctx.fillText(label, MARGIN + 44, buttonY - 31);
+  if (c.cta) {
+    let size = 42;
+    do ctx.font = `600 ${size}px ${FONT}`; while (ctx.measureText(c.cta).width > maxW && (size -= 2) > 26);
+    ctx.fillStyle = "rgba(255,255,255,0.22)";
+    ctx.fillRect(MARGIN, ctaY - 72, maxW, 2);
+    ctx.fillStyle = "#f3ece5";
+    ctx.fillText(c.cta, MARGIN, ctaY, maxW);
   }
 }
 
