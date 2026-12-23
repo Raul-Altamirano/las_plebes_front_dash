@@ -1,7 +1,9 @@
 // Arma la historia (producto con precio, nuevo ingreso, últimas piezas o lista de tallas) en el navegador: 1080 × 1920, JPG.
 // El texto va impreso porque la API de Instagram no permite stickers.
 // Lo importante queda entre TOP y BOTTOM: arriba y abajo la app encima su propia interfaz.
-// Dos estilos: "card" (tarjeta sobre el fondo de la foto) y "panel" (oscuro hasta abajo).
+// Dos estilos: "card" (tarjeta sobre el fondo de la foto) y "panel" (de color hasta abajo). Color y acabado: cardColor.ts.
+
+import { BLACK, alphaFor, inkFor, rgbOf, tintFor, type Finish, type Rgb } from "./cardColor";
 
 export const STORY_W = 1080;
 export const STORY_H = 1920;
@@ -31,6 +33,8 @@ export interface Placement extends PhotoView {
 export type StoryStyle = "card" | "panel";
 export interface StoryContent {
   title: string; price: string; style: StoryStyle;
+  /** Color de la tarjeta o el panel ("#rrggbb") y su acabado */
+  color?: string; finish?: Finish;
   /** Va arriba: "@tienda". null = no se muestra */
   handle: string | null;
   /** Etiqueta arriba del título: "Nuevo ingreso", "Últimas piezas" */
@@ -213,22 +217,26 @@ function productBox(img: ImageBitmap): Rect | null {
 
 const clamp = (n: number, min: number, max: number) => Math.max(Math.min(min, max), Math.min(Math.max(min, max), n));
 
-/** La foto acomodada y lo que falta rellenado. `area` es lo libre entre el @ y el texto; `textTop`, donde empieza la tarjeta. */
-function drawPhoto(ctx: CanvasRenderingContext2D, img: ImageBitmap, area: { y: number; h: number }, textTop: number, view: PhotoView) {
+/**
+ * La foto acomodada y lo que falta rellenado. `area` es lo libre entre el @ y el texto; `textTop`, donde empieza la tarjeta.
+ * `behind`: la foto con ambiente sigue por detrás de la tarjeta (Transparente y Glass).
+ */
+function drawPhoto(ctx: CanvasRenderingContext2D, img: ImageBitmap, area: { y: number; h: number }, textTop: number, view: PhotoView, behind: boolean) {
+  const cover = behind ? STORY_H : textTop;
   const box = productBox(img);
   const full = Math.min(STORY_W / img.width, area.h / img.height);
   // Fondo liso: el producto llena su espacio, sin estirar de más las fotos chicas.
   // Con ambiente: la foto llena todo el ancho y todo lo de arriba de la tarjeta, igual en todas las plantillas.
   const base = box
     ? Math.max(full, Math.min((STORY_W - 120) / box.w, area.h / box.h, 1.5))
-    : Math.max(STORY_W / img.width, textTop / img.height);
+    : Math.max(STORY_W / img.width, cover / img.height);
   const minZoom = box ? 1 : Math.min(1, full / base);
   const zoom = clamp(view.zoom, minZoom, MAX_ZOOM);
   const s = base * zoom;
   const w = Math.round(img.width * s), h = Math.round(img.height * s);
   const focus = box ?? { x: 0, y: 0, w: img.width, h: img.height };
   const x0 = STORY_W / 2 - (focus.x + focus.w / 2) * s;
-  const y0 = (box ? area.y + area.h / 2 : textTop / 2) - (focus.y + focus.h / 2) * s;
+  const y0 = (box ? area.y + area.h / 2 : cover / 2) - (focus.y + focus.h / 2) * s;
   let dx: number, dy: number;
   if (box) {
     const mx = Math.max(200, (box.w * s) / 2), my = Math.max(200, (box.h * s) / 2);
@@ -275,6 +283,54 @@ function fitTitle(ctx: CanvasRenderingContext2D, text: string, maxW: number) {
   }
 }
 
+const SMALL = 12; // el fondo del Glass se desenfoca en chico: 1 punto = 12 px de la historia
+/**
+ * Lo que ya está dibujado en ese pedazo, en chico. Con `blur` va desenfocado (tres pasadas de promedio, parecido a un
+ * desenfoque gaussiano). A mano porque Safari no tiene `ctx.filter`.
+ */
+function backdrop(canvas: HTMLCanvasElement, scale: number, r: Rect, blur: boolean) {
+  const w = Math.max(2, Math.ceil(r.w / SMALL)), h = Math.max(2, Math.ceil(r.h / SMALL));
+  const c = document.createElement("canvas");
+  c.width = w; c.height = h;
+  const ctx = c.getContext("2d", { willReadFrequently: true })!;
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(canvas, r.x * scale, r.y * scale, r.w * scale, r.h * scale, 0, 0, w, h);
+  const data = ctx.getImageData(0, 0, w, h), d = data.data;
+  if (blur) {
+    const R = 4;
+    const pass = (n: number, lines: number, step: number, jump: number) => {
+      const line = new Float32Array(n);
+      for (let l = 0; l < lines; l++) for (let k = 0; k < 3; k++) {
+        const at = l * jump + k;
+        for (let i = 0; i < n; i++) line[i] = d[at + i * step];
+        for (let i = 0; i < n; i++) {
+          let sum = 0;
+          for (let j = -R; j <= R; j++) sum += line[Math.max(0, Math.min(n - 1, i + j))];
+          d[at + i * step] = sum / (2 * R + 1);
+        }
+      }
+    };
+    for (let i = 0; i < 3; i++) { pass(w, h, 4, w * 4); pass(h, w, w * 4, 4); }
+    for (let i = 0; i < d.length; i += 4) { // un poco más de color, como el vidrio
+      const gray = 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2];
+      for (let k = 0; k < 3; k++) d[i + k] = gray + (d[i + k] - gray) * 1.3;
+    }
+  }
+  const tones: Rgb[] = [];
+  for (let i = 0; i < d.length; i += 4) tones.push([d[i], d[i + 1], d[i + 2]]);
+  return { canvas: c, tones, w, h,
+    /** Lo pinta; `fade` = px de arriba en que aparece poco a poco */
+    paint(to: CanvasRenderingContext2D, x: number, y: number, fade = 0) {
+      for (let row = 0; fade && row < h; row++) {
+        const a = Math.min(1, ((row + 0.5) * SMALL) / fade) * 255;
+        for (let i = row * w * 4 + 3; i < (row + 1) * w * 4; i += 4) d[i] = a;
+      }
+      ctx.putImageData(data, 0, 0);
+      to.imageSmoothingQuality = "high";
+      to.drawImage(c, 0.5, 0.5, w - 1, h - 1, x, y, r.w, r.h);
+    } };
+}
+
 /** `scale` < 1 dibuja una miniatura con el mismo acomodo. */
 export function drawStory(canvas: HTMLCanvasElement, img: ImageBitmap | null, c: StoryContent, scale = 1): Placement {
   canvas.width = Math.round(STORY_W * scale); canvas.height = Math.round(STORY_H * scale);
@@ -310,21 +366,39 @@ export function drawStory(canvas: HTMLCanvasElement, img: ImageBitmap | null, c:
   // 2. Foto: ocupa lo que dejan libre el @ y el texto
   const photoY = c.handle ? TOP + 84 : TOP;
   const view = c.view ?? START_VIEW;
-  const photo = !img ? { zoom: 1, dx: 0, dy: 0, minZoom: 1, blurry: false } : drawPhoto(ctx, img, { y: photoY, h: (c.style === "card" ? darkTop - 20 : darkTop - 70) - photoY }, c.style === "card" ? darkTop : darkTop - 90, view);
+  const finish = c.finish ?? "solid", hex = c.color ?? BLACK, solid = rgbOf(hex), bg = finish === "solid" ? solid : tintFor(solid), ink = inkFor(bg);
+  const photo = !img ? { zoom: 1, dx: 0, dy: 0, minZoom: 1, blurry: false } : drawPhoto(ctx, img, { y: photoY, h: (c.style === "card" ? darkTop - 20 : darkTop - 70) - photoY }, c.style === "card" ? darkTop : darkTop - 90, view, finish !== "solid");
 
   // La tarjeta o el panel, con todo su texto, sube o baja sin meterse donde la app pone lo suyo
   const card = clamp(view.card, TOP - darkTop, 70);
   ctx.save();
   ctx.translate(0, card);
 
-  // 3. Fondo oscuro para que el texto se lea sobre cualquier foto
-  if (c.style === "card") {
-    ctx.fillStyle = `rgba(${DARK},0.92)`;
-    ctx.beginPath(); ctx.roundRect(44, darkTop, STORY_W - 88, BOTTOM - darkTop, 44); ctx.fill();
+  // 3. Fondo de color para que el texto se lea sobre cualquier foto
+  const isCard = c.style === "card";
+  const area: Rect = isCard ? { x: 44, y: darkTop, w: STORY_W - 88, h: BOTTOM - darkTop } : { x: 0, y: darkTop - 180, w: STORY_W, h: STORY_H - darkTop - card + 180 };
+  const back = finish === "solid" ? null : backdrop(canvas, scale, { ...area, y: area.y + card }, finish === "glass");
+  // En el panel, lo que importa para leer empieza donde acaba el difuminado y termina con el texto
+  const row = (px: number) => Math.round(px / SMALL) * (back?.w ?? 0);
+  const alpha = back ? alphaFor(finish as "clear" | "glass", bg, (isCard ? back.tones : back.tones.slice(row(180), row(180 + BOTTOM - darkTop + 40))).filter((_, i) => i % 7 === 0))
+    : hex === BLACK ? (isCard ? 0.92 : 0.94) : 1;
+  const paint = `rgba(${bg.join(",")},`;
+  if (isCard) {
+    ctx.save();
+    ctx.beginPath(); ctx.roundRect(area.x, area.y, area.w, area.h, 44); ctx.clip();
+    if (finish === "glass") back!.paint(ctx, area.x, area.y);
+    ctx.fillStyle = `${paint}${alpha})`;
+    ctx.fillRect(area.x, area.y, area.w, area.h);
+    ctx.restore();
+    if (finish === "glass") { // orilla del vidrio
+      ctx.strokeStyle = "rgba(255,255,255,0.35)"; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.roundRect(area.x + 1.5, area.y + 1.5, area.w - 3, area.h - 3, 42.5); ctx.stroke();
+    }
   } else {
+    if (finish === "glass") back!.paint(ctx, area.x, area.y, 180);
     const g = ctx.createLinearGradient(0, darkTop - 180, 0, darkTop);
-    g.addColorStop(0, `rgba(${DARK},0)`);
-    g.addColorStop(1, `rgba(${DARK},0.94)`);
+    g.addColorStop(0, `${paint}0)`);
+    g.addColorStop(1, `${paint}${alpha})`);
     ctx.fillStyle = g;
     ctx.fillRect(0, darkTop - 180, STORY_W, STORY_H - darkTop + 180 + Math.abs(card));
   }
@@ -332,7 +406,7 @@ export function drawStory(canvas: HTMLCanvasElement, img: ImageBitmap | null, c:
   // 4. Textos
   if (title) {
     ctx.font = `700 ${title.size}px ${FONT}`;
-    ctx.fillStyle = "#ece7e2";
+    ctx.fillStyle = ink.title;
     [...title.lines].reverse().forEach((l, i) => ctx.fillText(l, MARGIN, titleY - i * title.size * 1.12));
   }
   if (c.tag) {
@@ -345,13 +419,13 @@ export function drawStory(canvas: HTMLCanvasElement, img: ImageBitmap | null, c:
   }
   if (c.note) {
     ctx.font = `500 38px ${FONT}`;
-    ctx.fillStyle = "#d8cfc7";
+    ctx.fillStyle = ink.soft;
     ctx.fillText(c.note, MARGIN, noteY, maxW);
   }
   if (chips) {
     ctx.font = `700 ${chips.font}px ${FONT}`;
-    ctx.strokeStyle = "#cfc4bb"; ctx.lineWidth = 3;
-    ctx.fillStyle = "#ffffff";
+    ctx.strokeStyle = ink.faint; ctx.lineWidth = 3;
+    ctx.fillStyle = ink.main;
     ctx.textAlign = "center";
     chips.rows.forEach((row, r) => {
       let x = MARGIN;
@@ -372,42 +446,42 @@ export function drawStory(canvas: HTMLCanvasElement, img: ImageBitmap | null, c:
       if (!oldW || w + 30 + oldW <= maxW || size <= 64) break;
     }
     ctx.font = `800 ${size}px ${FONT}`;
-    ctx.fillStyle = "#ffffff";
+    ctx.fillStyle = ink.main;
     ctx.fillText(c.price, MARGIN, priceY, maxW);
     if (c.oldPrice) {
       const x = MARGIN + w + 30;
       ctx.font = `500 ${size * 0.48}px ${FONT}`;
-      ctx.fillStyle = "#cfc4bb";
+      ctx.fillStyle = ink.faint;
       ctx.fillText(c.oldPrice, x, priceY);
       ctx.fillRect(x - 6, priceY - size * 0.18, oldW + 12, 5);
     }
   }
   if (c.code) {
     ctx.font = `500 38px ${FONT}`;
-    ctx.fillStyle = "#d8cfc7";
+    ctx.fillStyle = ink.soft;
     ctx.fillText("Con el código", MARGIN, codeTop + CODE_H / 2 + 13);
     const x = MARGIN + ctx.measureText("Con el código").width + 26, room = STORY_W - MARGIN - x;
     let size = 46;
     do ctx.font = `800 ${size}px ${FONT}`; while (ctx.measureText(c.code).width > room - 48 && (size -= 2) > 20);
     const w = Math.min(room, ctx.measureText(c.code).width + 48);
-    ctx.strokeStyle = "#a9dfc6"; ctx.lineWidth = 4;
+    ctx.strokeStyle = ink.dash; ctx.lineWidth = 4;
     ctx.setLineDash([14, 10]);
     ctx.beginPath(); ctx.roundRect(x, codeTop + 2, w, CODE_H - 4, 14); ctx.stroke();
     ctx.setLineDash([]);
-    ctx.fillStyle = "#ffffff";
+    ctx.fillStyle = ink.main;
     ctx.fillText(c.code, x + 24, codeTop + CODE_H / 2 + size * 0.36, w - 40);
   }
   if (c.until) {
     ctx.font = `500 38px ${FONT}`;
-    ctx.fillStyle = "#d8cfc7";
+    ctx.fillStyle = ink.soft;
     ctx.fillText(c.until, MARGIN, untilY, maxW);
   }
   if (c.cta) {
     let size = 42;
     do ctx.font = `600 ${size}px ${FONT}`; while (ctx.measureText(c.cta).width > maxW && (size -= 2) > 26);
-    ctx.fillStyle = "rgba(255,255,255,0.22)";
+    ctx.fillStyle = ink.line;
     ctx.fillRect(MARGIN, ctaY - 72, maxW, 2);
-    ctx.fillStyle = "#f3ece5";
+    ctx.fillStyle = ink.title;
     ctx.fillText(c.cta, MARGIN, ctaY, maxW);
   }
   ctx.restore();

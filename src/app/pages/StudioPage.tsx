@@ -14,7 +14,9 @@ import { Loader2, Search } from "lucide-react";
 import type { StoryNetwork } from "../../api/studio.api";
 import { PublishDialog, type Destination } from "../components/studio/PublishDialog";
 import { PublishedStories } from "../components/studio/PublishedStories";
-import { MobileEditor } from "../components/studio/MobileEditor";
+import { ColorFields, MobileColorBar, type ColorProps } from "../components/studio/ColorPicker";
+import { BLACK, CARD_COLORS, FINISHES, cleanHex, type CardColor, type Finish } from "../components/studio/cardColor";
+import { MobileEditor, type Bar } from "../components/studio/MobileEditor";
 import { PublishCards } from "../components/studio/PublishCards";
 import { PhotoStrip } from "../components/studio/PhotoStrip";
 import { MobileMoveBar, MoveBar, StoryPreview, StoryThumb, ZoomBar, useDesktop, type Piece } from "../components/studio/StoryPreview";
@@ -56,6 +58,11 @@ const STYLE_KEY = "estudio.estilo";
 const savedStyle = (): StoryStyle => {
   try { return localStorage.getItem(STYLE_KEY) === "panel" ? "panel" : "card"; } catch { return "card"; }
 };
+const COLOR_KEY = "estudio.color", FINISH_KEY = "estudio.acabado";
+const saved = <T extends string>(key: string, options: readonly T[], or: T): T => {
+  try { const v = localStorage.getItem(key) as T; return options.includes(v) ? v : or; } catch { return or; }
+};
+const save = (key: string, v: string) => { try { localStorage.setItem(key, v); } catch { /* sin almacenamiento: solo dura esta visita */ } };
 
 /** Con lo que se dibujan las plantillas antes de elegir producto */
 const SAMPLE = { title: "Tu producto", price: "$1,299", sizes: ["23", "24", "25"] };
@@ -105,6 +112,8 @@ export default function StudioPage() {
   const [phone, setPhone] = useState(savedPhone);
   const [showHandle, setShowHandle] = useState(true);
   const [style, setStyle] = useState<StoryStyle>(savedStyle);
+  const [cardColor, setCardColor] = useState<CardColor>(() => saved<CardColor>(COLOR_KEY, [...CARD_COLORS.map((c) => c.id), "bota"], "negro"));
+  const [finish, setFinish] = useState<Finish>(() => saved(FINISH_KEY, FINISHES.map((f) => f.id), "solid"));
   const [wanted, setWanted] = useState<Record<StoryNetwork, boolean>>({ ig: true, fb: true });
   const [view, setView] = useState<PhotoView>(START_VIEW);
   const [piece, setPiece] = useState<Piece>("photo");
@@ -113,7 +122,7 @@ export default function StudioPage() {
   const onPlaced = useCallback((p: Placement) => setPlaced((old) => (JSON.stringify(old) === JSON.stringify(p) ? old : p)), []);
   const [picks, setPicks] = useState(0); // cierra la lista del editor aunque se escoja el mismo
   const [picking, setPicking] = useState(false); // escritorio: buscando otro producto
-  const [moving, setMoving] = useState(false); // celular: controles de mover en la barra de abajo
+  const [bar, setBar] = useState<Bar | null>(null); // celular: controles de mover o de color en la barra de abajo
   const [round, setRound] = useState(0); // historias terminadas: la lista empieza limpia
   const top = useRef<HTMLDivElement>(null);
   const desktop = useDesktop();
@@ -181,6 +190,14 @@ export default function StudioPage() {
   const sizes = useMemo(() => available.map((s) => s.size).filter((s) => !hiddenSizes.includes(s)), [available, hiddenSizes]);
   // Lo que se dibuja: máximo 6; si son más, por rangos ("25 al 30")
   const drawn = useMemo(() => shortSizes(sizes, stock?.sizes.map((s) => s.size) ?? []), [sizes, stock]);
+  // El color que la foto tiene en el catálogo; sin él, "de la bota" sale en negro
+  const boot = useMemo(() => {
+    const g = product?.colorGroups?.find((x) => x.images?.some((i) => i.url === photo));
+    const v = g ? product?.variants?.find((x) => x.colorId === g.colorId && x.colorHex) : product?.variants?.find((x) => x.images?.some((i) => i.url === photo));
+    const hex = cleanHex(g?.colorHex) ?? cleanHex(v?.colorHex);
+    return hex ? { hex, name: g?.colorName ?? v?.color ?? "" } : null;
+  }, [product, photo]);
+  const cardHex = cardColor === "bota" ? boot?.hex ?? BLACK : CARD_COLORS.find((c) => c.id === cardColor)!.hex;
   const ctaText = cta === "reply" ? REPLY_TEXT : cta === "phone" && phone.trim() ? `WhatsApp: ${phone.trim()}` : null;
   const handle = dest ? (dest.igUsername ? `@${dest.igUsername}` : dest.pageName) : null;
 
@@ -197,7 +214,7 @@ export default function StudioPage() {
     return {
       title: product ? title : SAMPLE.title,
       price: promo ? (showPrice || !product ? promo.price : "") : !product ? SAMPLE.price : t === "precio" || showPrice ? priceLabel(parsePrice(priceText)) : "",
-      cta: ctaText, style, handle: showHandle ? handle : null, bigSizes: t === "tallas",
+      cta: ctaText, style, color: cardHex, finish, handle: showHandle ? handle : null, bigSizes: t === "tallas",
       sizes: showList ? list : [],
       note: !showList ? null
         : list.length ? (last ? (one ? "Solo queda en:" : "Solo quedan en:") : one ? "Talla disponible:" : "Tallas disponibles:")
@@ -209,7 +226,7 @@ export default function StudioPage() {
       until: t === "promo" && product && showUntil && offer?.endsAt ? untilLabel(offer.endsAt) : null,
       tag: promo ? promo.tag : t === "nuevo" ? { text: tag, tone: "new" } : TAG_OF[t] ?? null,
     };
-  }, [product, title, priceText, showPrice, ctaText, style, showHandle, handle, drawn, sizes, newSizes, promoSizes, offer, showUntil, stock, available, tag]);
+  }, [product, title, priceText, showPrice, ctaText, style, cardHex, finish, showHandle, handle, drawn, sizes, newSizes, promoSizes, offer, showUntil, stock, available, tag]);
   const content = useMemo(() => contentOf(template), [contentOf, template]);
   // Las miniaturas siguen a la foto un instante después, para que moverla se sienta fluido
   const thumbView = useDeferredValue(view);
@@ -227,16 +244,20 @@ export default function StudioPage() {
   };
 
   // Ya se mandó a publicar: se suelta el borrador y se regresa a elegir producto
-  const finish = () => {
-    setToPublish(null); setProduct(null); setPhoto(null); setView(START_VIEW); setTitle(""); setPriceText(""); setMoving(false); setPicking(false);
+  const clearDraft = () => {
+    setToPublish(null); setProduct(null); setPhoto(null); setView(START_VIEW); setTitle(""); setPriceText(""); setBar(null); setPicking(false);
     setRound((n) => n + 1);
     if (!desktop) setParams({}, { replace: true });
     requestAnimationFrame(() => top.current?.scrollIntoView({ block: "start" }));
   };
 
+  const colorProps: ColorProps = {
+    color: cardColor === "bota" && !boot ? "negro" : cardColor, onColor: (c) => { setCardColor(c); save(COLOR_KEY, c); }, boot,
+    finish, onFinish: (f) => { setFinish(f); save(FINISH_KEY, f); },
+  };
   const pickStyle = (id: StoryStyle) => {
     setStyle(id);
-    try { localStorage.setItem(STYLE_KEY, id); } catch { /* sin almacenamiento: solo dura esta visita */ }
+    save(STYLE_KEY, id);
   };
 
   // "Editar antes" desde Publicadas: abre Crear con esa plantilla y producto, con su precio y existencia de hoy
@@ -310,7 +331,7 @@ export default function StudioPage() {
   const moveBar = <MoveBar view={view} onView={setView} placed={placed} piece={piece} onPiece={setPiece} style={style} disabled={!img} />;
   const preview = (
     <>
-      <StoryPreview img={img} content={content} view={view} onView={setView} placed={placed} onPlaced={onPlaced} piece={piece} onPiece={setPiece} marked={desktop || moving} label={`Historia de ${title}`} />
+      <StoryPreview img={img} content={content} view={view} onView={setView} placed={placed} onPlaced={onPlaced} piece={piece} onPiece={setPiece} marked={desktop || bar === "move"} label={`Historia de ${title}`} />
       {photo && !img && !imgError && <Loader2 className="absolute top-1/3 left-1/2 -translate-x-1/2 w-7 h-7 animate-spin text-gray-500" />}
     </>
   );
@@ -459,7 +480,6 @@ export default function StudioPage() {
       Publicar ahora
     </button>
   );
-  const nextStyle = STYLES[(STYLES.findIndex((x) => x.id === style) + 1) % STYLES.length];
 
   const card = (
     <div className="bg-white border border-gray-200 rounded-2xl p-6 grid grid-cols-[minmax(320px,400px)_minmax(0,1fr)] gap-8 items-start">
@@ -491,6 +511,7 @@ export default function StudioPage() {
             </div>
             {zoomBar}
             </div>
+            <ColorFields {...colorProps} />
             {moveBar}
             <p className="text-center text-xs text-gray-500">También puedes arrastrar la foto, {style === "card" ? "la tarjeta" : "el panel"} y el @ directo en la imagen.</p>
           </>
@@ -559,10 +580,10 @@ export default function StudioPage() {
 
       {editing && (
         <MobileEditor productName={product!.name} closeKey={`${picks}-${!!toPublish}`} templateName={templateLabel(template)}
-          styleName={STYLES.find((x) => x.id === style)!.label} onStyle={() => pickStyle(nextStyle.id)}
-          onClose={() => { setMoving(false); setParams({}, { replace: true }); }} notice={imgError}
-          preview={preview} carousel={carousel("circles")} moving={moving} onMoving={setMoving}
-          moveBar={<MobileMoveBar view={view} onView={setView} placed={placed} piece={piece} onPiece={setPiece} style={style} disabled={!img} onDone={() => setMoving(false)} />}
+          onClose={() => { setBar(null); setParams({}, { replace: true }); }} notice={imgError}
+          preview={preview} carousel={carousel("circles")} bar={bar} onBar={setBar}
+          bars={{ color: <MobileColorBar {...colorProps} style={style} onStyle={pickStyle} onDone={() => setBar(null)} />,
+            move: <MobileMoveBar view={view} onView={setView} placed={placed} piece={piece} onPiece={setPiece} style={style} disabled={!img} onDone={() => setBar(null)} /> }}
           sheets={{
             product: productList(false, "max-h-[40dvh]"),
             photos: photoStrip,
@@ -574,7 +595,7 @@ export default function StudioPage() {
       )}
 
       {dest && (
-        <PublishDialog open={!!toPublish} onClose={(sent) => (sent ? finish() : setToPublish(null))} image={toPublish}
+        <PublishDialog open={!!toPublish} onClose={(sent) => (sent ? clearDraft() : setToPublish(null))} image={toPublish}
           networks={networks} destination={dest} product={product && { id: product.id, name: product.name }} price={price} template={template}
           notice={isPromo && offer ? offerNotice(offer, kind === "coupon" ? coupon?.usesLeft ?? null : null, now) : undefined} />
       )}
