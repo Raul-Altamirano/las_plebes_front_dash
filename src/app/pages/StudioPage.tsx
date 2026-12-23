@@ -3,18 +3,24 @@
 //
 // Historia de foto con cuatro plantillas: producto con precio, nuevo ingreso, últimas piezas y lista de tallas. Lo demás sale como "Pronto".
 // Dos pestañas: Crear y Publicadas (?tab=publicadas).
+// Escritorio: una tarjeta (producto y vista previa | plantillas y formulario).
+// Celular: editor de pantalla completa (?editar=1), así "atrás" lo cierra sin perder lo armado.
 // Reglas de la API:
 // - IG historias: sin stickers → el texto va impreso en la imagen; sin colaboradores ni ubicación.
 // - TikTok: no hay historias por API.
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { ArrowLeft, Check, ChevronLeft, Loader2 } from "lucide-react";
+import { Loader2, Search } from "lucide-react";
 import type { StoryNetwork } from "../../api/studio.api";
 import { PublishDialog, type Destination } from "../components/studio/PublishDialog";
 import { PublishedStories } from "../components/studio/PublishedStories";
-import { drawStory, loadPhoto, toJpg, type StoryStyle } from "../components/studio/storyImage";
-import { NEW_TAGS, TEMPLATES, asTemplate, pairs, shortSizes, stockLabel, stockOfPhoto, totalStock, type StoryTemplate } from "../components/studio/templates";
-import { PhotoGrid, ProductList, pesos } from "../components/storefront/PhotoPicker";
+import { MobileEditor } from "../components/studio/MobileEditor";
+import { PhotoStrip } from "../components/studio/PhotoStrip";
+import { StoryPreview, StoryThumb, ZoomBar, useDesktop } from "../components/studio/StoryPreview";
+import { TemplateCarousel } from "../components/studio/TemplateCarousel";
+import { START_VIEW, drawStory, loadPhoto, toJpg, type PhotoView, type Placement, type StoryContent, type StoryStyle } from "../components/studio/storyImage";
+import { NEW_TAGS, asTemplate, templateLabel, pairs, shortSizes, stockLabel, stockOfPhoto, totalStock, type StoryTemplate } from "../components/studio/templates";
+import { ProductList, pesos } from "../components/storefront/PhotoPicker";
 import { Thumb } from "../components/planning/Thumb";
 import { useAuth } from "../store/AuthContext";
 import { useMetaConnection } from "../store/MetaConnectionContext";
@@ -45,13 +51,12 @@ const STYLE_KEY = "estudio.estilo";
 const savedStyle = (): StoryStyle => {
   try { return localStorage.getItem(STYLE_KEY) === "panel" ? "panel" : "card"; } catch { return "card"; }
 };
-const STEPS = ["Elegir", "Armar", "Publicar"];
 
-function SectionTitle({ n, children }: { n: number; children: ReactNode }) {
-  return <h3 className="text-xs font-bold tracking-wide text-gray-500 uppercase">{n} · {children}</h3>;
-}
-
-const Soon = () => <span className="text-[11px] font-medium text-gray-500">Pronto</span>;
+/** Con lo que se dibujan las plantillas antes de elegir producto */
+const SAMPLE = { title: "Tu producto", price: "$1,299", sizes: ["23", "24", "25"] };
+const TAG_OF: Record<string, StoryContent["tag"]> = {
+  ultimas: { text: "Últimas piezas", tone: "last" }, promo: { text: "Promo", tone: "new" },
+};
 
 /** "1,299.50" → 1299.5 · vacío o inválido → null */
 const parsePrice = (s: string) => {
@@ -92,7 +97,13 @@ export default function StudioPage() {
   const [showHandle, setShowHandle] = useState(true);
   const [style, setStyle] = useState<StoryStyle>(savedStyle);
   const [wanted, setWanted] = useState<Record<StoryNetwork, boolean>>({ ig: true, fb: true });
-  const [step, setStep] = useState(0); // solo móvil
+  const [view, setView] = useState<PhotoView>(START_VIEW);
+  const [blurry, setBlurry] = useState(false);
+  const onPlaced = useCallback((p: Placement | null) => setBlurry(!!p?.blurry), []);
+  const [picks, setPicks] = useState(0); // cierra la lista del editor aunque se escoja el mismo
+  const [picking, setPicking] = useState(false); // escritorio: buscando otro producto
+  const desktop = useDesktop();
+  const editing = !desktop && params.get("editar") === "1" && !!product;
 
   // A dónde se publica: la conexión de Meta, compartida con Canales
   const meta = useMetaConnection();
@@ -112,12 +123,10 @@ export default function StudioPage() {
   const [imgError, setImgError] = useState<string | null>(null);
   const [toPublish, setToPublish] = useState<Blob | null>(null);
   const [preparing, setPreparing] = useState(false);
-  const canvas = useRef<HTMLCanvasElement>(null);
-  const thumbs = useRef<Partial<Record<StoryStyle, HTMLCanvasElement | null>>>({});
 
   // ── Foto y dibujo ──
   useEffect(() => {
-    setImg(null); setImgError(null);
+    setImg(null); setImgError(null); setView(START_VIEW);
     if (!photo) return;
     let current = true;
     loadPhoto(photo).then((b) => { if (current) setImg(b); }, (e) => { if (current) setImgError(e.message); });
@@ -129,35 +138,46 @@ export default function StudioPage() {
   const isSizes = template === "tallas";
   const withPrice = isPrice || showPrice; // en "Producto con precio" no se puede quitar
   const price = withPrice ? parsePrice(priceText) : null;
-  const stock = useMemo(() => (product && !isPrice ? stockOfPhoto(product, photo) : null), [product, photo, isPrice]);
+  const stock = useMemo(() => (product ? stockOfPhoto(product, photo) : null), [product, photo]);
   // Al cambiar de color, las tallas que se quitaron ya no aplican
   useEffect(() => { setHiddenSizes([]); }, [product?.id, stock?.color]);
-  const withSizes = isLast || isSizes || showSizes;
+  const withSizes = isLast || isSizes || showSizes; // si el formulario deja escoger tallas
   const available = useMemo(() => stock?.sizes.filter((s) => s.stock > 0) ?? [], [stock]);
-  const sizes = useMemo(
-    () => (withSizes ? available.map((s) => s.size).filter((s) => !hiddenSizes.includes(s)) : []),
-    [available, withSizes, hiddenSizes],
-  );
+  const sizes = useMemo(() => available.map((s) => s.size).filter((s) => !hiddenSizes.includes(s)), [available, hiddenSizes]);
   // Lo que se dibuja: máximo 6; si son más, por rangos ("25 al 30")
   const drawn = useMemo(() => shortSizes(sizes, stock?.sizes.map((s) => s.size) ?? []), [sizes, stock]);
   const ctaText = cta === "reply" ? REPLY_TEXT : cta === "phone" && phone.trim() ? `WhatsApp: ${phone.trim()}` : null;
-  const note = !stock || !withSizes ? null
-    : sizes.length ? (isLast ? (sizes.length === 1 ? "Solo queda en:" : "Solo quedan en:") : (sizes.length === 1 ? "Talla disponible:" : "Tallas disponibles:"))
-    // Producto sin tallas (bolsas, cintos): dice cuántas piezas quedan
-    : isLast && !available.length && stock.total > 0 ? (stock.total === 1 ? "Solo queda 1 pieza" : `Solo quedan ${stock.total} piezas`)
-    : null;
   const handle = dest ? (dest.igUsername ? `@${dest.igUsername}` : dest.pageName) : null;
-  useEffect(() => {
-    if (!product) return;
-    const content = {
-      title, price: priceLabel(price), cta: ctaText, bigSizes: isSizes, handle: showHandle ? handle : null, note, sizes: drawn,
-      tag: isPrice || isSizes ? null : isLast ? { text: "Últimas piezas", tone: "last" as const } : { text: tag, tone: "new" as const },
-    };
-    if (canvas.current) drawStory(canvas.current, img, { ...content, style });
-    for (const { id } of STYLES) { const c = thumbs.current[id]; if (c) drawStory(c, img, { ...content, style: id }, 0.2); }
-  }, [img, title, price, ctaText, product, showHandle, handle, style, createSeen, template, tag, note, drawn]);
 
-  const choose = (p: Product) => {
+  // Lo que dibuja cada plantilla con el producto elegido (o con un ejemplo)
+  const contentOf = useCallback((t: string): StoryContent => {
+    const last = t === "ultimas";
+    const list = !product ? SAMPLE.sizes : drawn;
+    const showList = last || t === "tallas" || (t === "nuevo" && showSizes);
+    const one = !product ? false : sizes.length === 1;
+    const total = stock?.total ?? 0;
+    return {
+      title: product ? title : SAMPLE.title,
+      price: !product ? SAMPLE.price : t === "precio" || showPrice ? priceLabel(parsePrice(priceText)) : "",
+      cta: ctaText, style, handle: showHandle ? handle : null, bigSizes: t === "tallas",
+      sizes: showList ? list : [],
+      note: !showList ? null
+        : list.length ? (last ? (one ? "Solo queda en:" : "Solo quedan en:") : one ? "Talla disponible:" : "Tallas disponibles:")
+        // Producto sin tallas (bolsas, cintos): dice cuántas piezas quedan
+        : last && !available.length && total > 0 ? (total === 1 ? "Solo queda 1 pieza" : `Solo quedan ${total} piezas`)
+        : null,
+      tag: t === "nuevo" ? { text: tag, tone: "new" } : TAG_OF[t] ?? null,
+    };
+  }, [product, title, priceText, showPrice, ctaText, style, showHandle, handle, drawn, sizes, showSizes, stock, available, tag]);
+  const content = useMemo(() => contentOf(template), [contentOf, template]);
+  // Las miniaturas siguen a la foto un instante después, para que moverla se sienta fluido
+  const thumbView = useDeferredValue(view);
+
+  const openEditor = () => setParams({ editar: "1" });
+  const choose = (p: Product, open = true) => {
+    setPicking(false); setEditError(false); setPicks((n) => n + 1);
+    if (open && !desktop && !editing) openEditor();
+    if (p.id === product?.id) return; // el mismo: se queda como estaba
     setProduct(p); setTitle(p.name);
     const n = storePrice(p);
     setPriceText(n > 0 ? String(n) : "");
@@ -172,12 +192,12 @@ export default function StudioPage() {
   // "Editar antes" desde Publicadas: abre Crear con esa plantilla y producto, con su precio y existencia de hoy
   const [editId, setEditId] = useState<string | null>(null);
   const [editError, setEditError] = useState(false);
-  const edit = (id: string, from: string | null) => { setTemplate(asTemplate(from)); setProduct(null); setPhoto(null); setEditError(false); setEditId(id); setStep(1); goTo("crear"); };
+  const edit = (id: string, from: string | null) => { setTemplate(asTemplate(from)); setProduct(null); setPhoto(null); setEditError(false); setEditId(id); setParams(desktop ? {} : { editar: "1" }); };
   useEffect(() => {
     if (!editId) return;
     const p = products.find((x) => x.id === editId);
-    if (p) { choose(p); setEditId(null); }
-    else if (productsStatus === "ready" || productsStatus === "error") { setEditId(null); setEditError(true); setStep(0); }
+    if (p) { choose(p, false); setEditId(null); }
+    else if (productsStatus === "ready" || productsStatus === "error") { setEditId(null); setEditError(true); }
   }, [editId, products, productsStatus]);
 
   const networks = (["ig", "fb"] as StoryNetwork[]).filter((n) => wanted[n] && dest && (n === "fb" || dest.igUsername));
@@ -199,175 +219,150 @@ export default function StudioPage() {
     : null;
 
   const openPublish = async () => {
-    if (missing || !canvas.current || preparing) return;
+    if (missing || !img || preparing) return;
     setPreparing(true);
-    try { setToPublish(await toJpg(canvas.current)); }
+    try {
+      const full = document.createElement("canvas");
+      drawStory(full, img, { ...content, view });
+      setToPublish(await toJpg(full));
+    }
     catch (e: any) { setImgError(e.message); }
     finally { setPreparing(false); }
   };
 
-  // ── Bloques ──
-  const pick = (
-    <section className="bg-white border border-gray-200 rounded-xl p-4 space-y-3">
-      <SectionTitle n={1}>Qué publicar</SectionTitle>
+  // ── Bloques: los mismos en escritorio y celular ──
+  const productList = (autoFocus = false, listClass?: string) => (
+    <div className="space-y-2">
+      {editError && !product && <p role="alert" className="text-[13px] text-amber-900 bg-amber-50 rounded-lg px-3 py-2">No encontramos el producto de esa historia. Elige uno.</p>}
+      {(template === "nuevo" || isLast) && <p className="text-xs text-gray-500">{isLast ? "Primero los que tienen menos existencia." : "Primero los más nuevos."}</p>}
+      <ProductList autoFocus={autoFocus} listClass={listClass}
+        compare={template === "nuevo" ? newest : isLast ? fewest : undefined} filter={isLast || isSizes ? hasStock : undefined}
+        empty={isLast || isSizes ? "Ningún producto activo tiene existencia." : undefined}>
+        {(p) => (
+          <button key={p.id} type="button" onClick={() => choose(p)} className={`w-full flex items-center gap-3 p-2 min-h-[60px] text-left hover:bg-gray-50 ${p.id === product?.id ? "bg-emerald-50" : ""}`}>
+            <Thumb url={productPhotos(p)[0]?.url} alt={p.name} size={48} />
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm font-medium text-gray-900 truncate">{p.name}</span>
+              {!isPrice && <span className="block text-xs text-gray-500">{isLast || isSizes ? stockLabel(p) : [added(p.createdAt), hasStock(p) ? "" : "sin existencia"].filter(Boolean).join(" · ")}</span>}
+            </span>
+            <span className="text-sm text-gray-600">{pesos(storePrice(p))}</span>
+          </button>
+        )}
+      </ProductList>
+    </div>
+  );
+  const photos = useMemo(() => (product ? productPhotos(product) : []), [product]);
+  const photoStrip = product && <PhotoStrip photos={photos} selected={photo} onPick={setPhoto} />;
+  const zoomBar = <ZoomBar view={view} onView={setView} blurry={blurry} disabled={!img} />;
+  const preview = (
+    <>
+      <StoryPreview img={img} content={content} view={view} onView={setView} onPlaced={onPlaced} label={`Historia de ${title}`} />
+      {photo && !img && !imgError && <Loader2 className="absolute top-1/3 left-1/2 -translate-x-1/2 w-7 h-7 animate-spin text-gray-500" />}
+    </>
+  );
+  const carousel = (kind: "cards" | "circles") => (
+    <TemplateCarousel kind={kind} value={template} onChange={setTemplate} img={img} contentOf={contentOf} view={thumbView} />
+  );
+  const textField = (
+      <label className="flex flex-col gap-1.5 text-sm font-semibold">
+        Texto principal
+        <input value={title} maxLength={80} onChange={(e) => setTitle(e.target.value)} className="min-h-[44px] border border-gray-200 rounded-lg px-3 text-base lg:text-sm font-normal" />
+      </label>
+  );
+  const tagField = (
+    <>
+      {template === "nuevo" && (
+        <div className="space-y-2">
+          <p className="text-sm font-semibold">Etiqueta</p>
+          <div role="radiogroup" aria-label="Etiqueta" className="flex flex-wrap gap-2 text-[13px] font-semibold">
+            {NEW_TAGS.map((t) => (
+              <button key={t} type="button" role="radio" aria-checked={tag === t} onClick={() => setTag(t)}
+                className={`min-h-[44px] lg:min-h-[36px] px-3 rounded-full border text-[13px] font-semibold ${tag === t ? "border-emerald-600 bg-emerald-50 text-emerald-800" : "border-gray-200 text-gray-700 hover:bg-gray-50"}`}>{t}</button>
+            ))}
+          </div>
+        </div>
+      )}
+    </>
+  );
+  const sizesField = !isPrice && stock && (
       <div className="space-y-2">
-        <p className="text-sm font-semibold">Plantilla</p>
-        <div role="radiogroup" aria-label="Plantilla" className="flex flex-wrap gap-2 text-[13px] font-semibold">
-          {TEMPLATES.map((t) => (
-            <button key={t.id} type="button" role="radio" aria-checked={template === t.id} onClick={() => setTemplate(t.id)}
-              className={`min-h-[44px] lg:min-h-[36px] px-3 rounded-full border text-[13px] font-semibold inline-flex items-center gap-1.5 ${template === t.id ? "border-emerald-600 bg-emerald-50 text-emerald-800" : "border-gray-200 text-gray-700 hover:bg-gray-50"}`}>
-              {template === t.id && <Check className="w-3.5 h-3.5" />}{t.label}
-            </button>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-sm font-semibold">Tallas con existencia{stock.color ? ` en ${stock.color}` : ""}</p>
+            <RefreshButton status={productsStatus} lastFetch={productsFetch} onRefresh={refreshProducts} />
+          </div>
+          {template === "nuevo" && available.length > 0 && (
+            <label className="flex items-center gap-2.5 min-h-[44px] text-sm">
+              <input type="checkbox" checked={showSizes} onChange={(e) => setShowSizes(e.target.checked)} className="w-[18px] h-[18px] accent-emerald-700" />
+              Mostrar las tallas en la imagen
+            </label>
+          )}
+          {available.length > 0 && withSizes && (
+            <>
+              <div className="flex flex-wrap gap-2">
+                {available.map((s) => {
+                  const on = !hiddenSizes.includes(s.size);
+                  return (
+                    <button key={s.size} type="button" aria-pressed={on} onClick={() => setHiddenSizes((h) => (on ? [...h, s.size] : h.filter((x) => x !== s.size)))}
+                      className={`min-h-[44px] min-w-[52px] px-2.5 rounded-lg border text-center leading-tight ${on ? "border-emerald-600 bg-emerald-50 text-emerald-900" : "border-gray-200 text-gray-400 line-through"}`}>
+                      <span className="block text-sm font-semibold">{s.size}</span>
+                      <span className="block text-[11px]">{pairs(s.stock)}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="text-xs text-gray-500">Toca una talla para quitarla de la imagen. No cambia tu inventario.{drawn.length < sizes.length ? " Con más de 6 salen por rango, y si falta una en medio, el rango se parte." : ""}</p>
+            </>
+          )}
+          {stock.total <= 0 && <p className="text-[13px] text-amber-900 bg-amber-50 rounded-lg px-3 py-2">No hay existencia{stock.color ? ` en ${stock.color}` : ""} según el inventario.</p>}
+          {stock.mixed && <p className="text-[13px] text-amber-900 bg-amber-50 rounded-lg px-3 py-2">Esta foto no dice de qué color es, así que se juntan las tallas de todos los colores.</p>}
+        </div>
+  );
+  const priceField = (
+    <>
+      {!isPrice && (
+        <label className="flex items-center gap-2.5 min-h-[44px] text-sm">
+          <input type="checkbox" checked={showPrice} onChange={(e) => setShowPrice(e.target.checked)} className="w-[18px] h-[18px] accent-emerald-700" />
+          Mostrar el precio
+        </label>
+      )}
+      {withPrice && <label className="flex flex-col gap-1.5 text-sm font-semibold max-w-[200px]">
+        Precio
+        <input value={priceText} inputMode="decimal" placeholder="Ej. 1299" onChange={(e) => setPriceText(e.target.value)} className="min-h-[44px] border border-gray-200 rounded-lg px-3 text-base lg:text-sm font-normal" />
+      </label>}
+    </>
+  );
+  const closingFields = (
+    <>
+      {handle && (
+        <label className="flex items-center gap-2.5 min-h-[44px] text-sm">
+          <input type="checkbox" checked={showHandle} onChange={(e) => setShowHandle(e.target.checked)} className="w-[18px] h-[18px] accent-emerald-700" />
+          <span className="min-w-0 break-words">Mostrar {handle} arriba</span>
+        </label>
+      )}
+      <div className="space-y-2">
+        <p className="text-sm font-semibold">Cómo te compran</p>
+        <div role="radiogroup" aria-label="Cómo te compran" className="flex flex-wrap gap-2">
+          {CTAS.map((o) => (
+            <button key={o.id} type="button" role="radio" aria-checked={cta === o.id} onClick={() => setCta(o.id)}
+              className={`min-h-[44px] lg:min-h-[36px] px-3 rounded-full border text-[13px] font-semibold ${cta === o.id ? "border-emerald-600 bg-emerald-50 text-emerald-800" : "border-gray-200 text-gray-700 hover:bg-gray-50"}`}>{o.label}</button>
           ))}
         </div>
-        <p className="text-xs text-gray-500">Pronto: Promo o cupón.</p>
+        {cta === "phone" && (
+          <input value={phone} type="tel" inputMode="tel" maxLength={20} aria-label="Número de WhatsApp" placeholder="55 1234 5678"
+            onChange={(e) => { setPhone(e.target.value); try { localStorage.setItem(PHONE_KEY, e.target.value); } catch { /* sin almacenamiento */ } }}
+            className="block w-full max-w-[200px] min-h-[44px] border border-gray-200 rounded-lg px-3 text-base lg:text-sm" />
+        )}
+        <p className="text-xs text-gray-500">
+          {cta === "reply" ? "Su respuesta te llega como mensaje directo en Instagram o Messenger."
+            : cta === "phone" ? "Sale escrito en la imagen; no se puede tocar." : "La imagen no dirá cómo comprar."}
+        </p>
       </div>
-      {editError && !product && <p role="alert" className="text-[13px] text-amber-900 bg-amber-50 rounded-lg px-3 py-2">No encontramos el producto de esa historia. Elige uno.</p>}
-      {product ? (
-        <div className="space-y-3 min-w-0">
-          <button type="button" onClick={() => { setProduct(null); setPhoto(null); }} className="inline-flex items-center gap-1 min-h-[36px] text-sm text-gray-600 hover:text-gray-900">
-            <ArrowLeft className="w-4 h-4" />Otro producto
-          </button>
-          <p className="font-semibold text-gray-900">{product.name}</p>
-          <PhotoGrid photos={productPhotos(product)} selected={photo} onPick={setPhoto} />
-        </div>
-      ) : (
-        <>
-        {!isPrice && !isSizes && <p className="text-xs text-gray-500">{isLast ? "Primero los que tienen menos existencia." : "Primero los más nuevos."}</p>}
-        <ProductList compare={isPrice || isSizes ? undefined : isLast ? fewest : newest} filter={isLast || isSizes ? hasStock : undefined}
-          empty={isLast || isSizes ? "Ningún producto activo tiene existencia." : undefined}>
-          {(p) => (
-            <button key={p.id} type="button" onClick={() => choose(p)} className="w-full flex items-center gap-3 p-2 min-h-[60px] text-left hover:bg-gray-50">
-              <Thumb url={productPhotos(p)[0]?.url} alt={p.name} size={48} />
-              <span className="min-w-0 flex-1">
-                <span className="block text-sm font-medium text-gray-900 truncate">{p.name}</span>
-                {!isPrice && <span className="block text-xs text-gray-500">{isLast || isSizes ? stockLabel(p) : [added(p.createdAt), hasStock(p) ? "" : "sin existencia"].filter(Boolean).join(" · ")}</span>}
-              </span>
-              <span className="text-sm text-gray-600">{pesos(storePrice(p))}</span>
-            </button>
-          )}
-        </ProductList>
-        </>
-      )}
-    </section>
+    </>
   );
-
-  const build = (
-    <section className="bg-white border border-gray-200 rounded-xl p-4 lg:p-5 space-y-5">
-      <SectionTitle n={2}>Armar</SectionTitle>
-      <div className="space-y-2">
-        <p className="text-sm font-semibold">Formato</p>
-        <div className="flex gap-1 bg-gray-100 rounded-xl p-1 text-sm font-semibold text-center">
-          <span className="flex-1 min-h-[44px] rounded-lg bg-white shadow-sm flex items-center justify-center">Historia</span>
-          <span className="flex-1 min-h-[44px] flex flex-col items-center justify-center text-gray-400 leading-tight">Reel<Soon /></span>
-          <span className="flex-1 min-h-[44px] flex flex-col items-center justify-center text-gray-400 leading-tight">Publicación<Soon /></span>
-        </div>
-      </div>
-      <fieldset disabled={!product} className="space-y-3 disabled:opacity-50">
-        <div className="space-y-2">
-          <p className="text-sm font-semibold">Estilo</p>
-          <div role="radiogroup" aria-label="Estilo" className="flex gap-3">
-            {STYLES.map((s) => (
-              <button key={s.id} type="button" role="radio" aria-checked={style === s.id} onClick={() => pickStyle(s.id)}
-                className={`w-[104px] p-2 rounded-xl border-2 text-[13px] font-semibold ${style === s.id ? "border-emerald-600 bg-emerald-50 text-emerald-800" : "border-gray-200 text-gray-700"}`}>
-                <span className="block aspect-[9/16] rounded-lg overflow-hidden bg-gray-100 mb-1.5">
-                  <canvas ref={(c) => { thumbs.current[s.id] = c; }} aria-hidden className={`w-full h-full ${product ? "" : "invisible"}`} />
-                </span>
-                {s.label}
-              </button>
-            ))}
-          </div>
-        </div>
-        <label className="flex flex-col gap-1.5 text-sm font-semibold">
-          Texto principal
-          <input value={title} maxLength={80} onChange={(e) => setTitle(e.target.value)} className="min-h-[44px] border border-gray-200 rounded-lg px-3 text-base lg:text-sm font-normal" />
-        </label>
-        {template === "nuevo" && (
-          <div className="space-y-2">
-            <p className="text-sm font-semibold">Etiqueta</p>
-            <div role="radiogroup" aria-label="Etiqueta" className="flex flex-wrap gap-2 text-[13px] font-semibold">
-              {NEW_TAGS.map((t) => (
-                <button key={t} type="button" role="radio" aria-checked={tag === t} onClick={() => setTag(t)}
-                  className={`min-h-[44px] lg:min-h-[36px] px-3 rounded-full border text-[13px] font-semibold ${tag === t ? "border-emerald-600 bg-emerald-50 text-emerald-800" : "border-gray-200 text-gray-700 hover:bg-gray-50"}`}>{t}</button>
-              ))}
-            </div>
-          </div>
-        )}
-        {stock && (
-          <div className="space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-sm font-semibold">Tallas con existencia{stock.color ? ` en ${stock.color}` : ""}</p>
-              <RefreshButton status={productsStatus} lastFetch={productsFetch} onRefresh={refreshProducts} />
-            </div>
-            {template === "nuevo" && available.length > 0 && (
-              <label className="flex items-center gap-2.5 min-h-[44px] text-sm">
-                <input type="checkbox" checked={showSizes} onChange={(e) => setShowSizes(e.target.checked)} className="w-[18px] h-[18px] accent-emerald-700" />
-                Mostrar las tallas en la imagen
-              </label>
-            )}
-            {available.length > 0 && withSizes && (
-              <>
-                <div className="flex flex-wrap gap-2">
-                  {available.map((s) => {
-                    const on = !hiddenSizes.includes(s.size);
-                    return (
-                      <button key={s.size} type="button" aria-pressed={on} onClick={() => setHiddenSizes((h) => (on ? [...h, s.size] : h.filter((x) => x !== s.size)))}
-                        className={`min-h-[44px] min-w-[52px] px-2.5 rounded-lg border text-center leading-tight ${on ? "border-emerald-600 bg-emerald-50 text-emerald-900" : "border-gray-200 text-gray-400 line-through"}`}>
-                        <span className="block text-sm font-semibold">{s.size}</span>
-                        <span className="block text-[11px]">{pairs(s.stock)}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-                <p className="text-xs text-gray-500">Toca una talla para quitarla de la imagen. No cambia tu inventario.{drawn.length < sizes.length ? " Con más de 6 salen por rango, y si falta una en medio, el rango se parte." : ""}</p>
-              </>
-            )}
-            {stock.total <= 0 && <p className="text-[13px] text-amber-900 bg-amber-50 rounded-lg px-3 py-2">No hay existencia{stock.color ? ` en ${stock.color}` : ""} según el inventario.</p>}
-            {stock.mixed && <p className="text-[13px] text-amber-900 bg-amber-50 rounded-lg px-3 py-2">Esta foto no dice de qué color es, así que se juntan las tallas de todos los colores.</p>}
-          </div>
-        )}
-        {!isPrice && (
-          <label className="flex items-center gap-2.5 min-h-[44px] text-sm">
-            <input type="checkbox" checked={showPrice} onChange={(e) => setShowPrice(e.target.checked)} className="w-[18px] h-[18px] accent-emerald-700" />
-            Mostrar el precio
-          </label>
-        )}
-        {withPrice && <label className="flex flex-col gap-1.5 text-sm font-semibold max-w-[200px]">
-          Precio
-          <input value={priceText} inputMode="decimal" placeholder="Ej. 1299" onChange={(e) => setPriceText(e.target.value)} className="min-h-[44px] border border-gray-200 rounded-lg px-3 text-base lg:text-sm font-normal" />
-        </label>}
-        {handle && (
-          <label className="flex items-center gap-2.5 min-h-[44px] text-sm">
-            <input type="checkbox" checked={showHandle} onChange={(e) => setShowHandle(e.target.checked)} className="w-[18px] h-[18px] accent-emerald-700" />
-            <span className="min-w-0 break-words">Mostrar {handle} arriba</span>
-          </label>
-        )}
-        <div className="space-y-2">
-          <p className="text-sm font-semibold">Cómo te compran</p>
-          <div role="radiogroup" aria-label="Cómo te compran" className="flex flex-wrap gap-2">
-            {CTAS.map((o) => (
-              <button key={o.id} type="button" role="radio" aria-checked={cta === o.id} onClick={() => setCta(o.id)}
-                className={`min-h-[44px] lg:min-h-[36px] px-3 rounded-full border text-[13px] font-semibold ${cta === o.id ? "border-emerald-600 bg-emerald-50 text-emerald-800" : "border-gray-200 text-gray-700 hover:bg-gray-50"}`}>{o.label}</button>
-            ))}
-          </div>
-          {cta === "phone" && (
-            <input value={phone} type="tel" inputMode="tel" maxLength={20} aria-label="Número de WhatsApp" placeholder="55 1234 5678"
-              onChange={(e) => { setPhone(e.target.value); try { localStorage.setItem(PHONE_KEY, e.target.value); } catch { /* sin almacenamiento */ } }}
-              className="block w-full max-w-[200px] min-h-[44px] border border-gray-200 rounded-lg px-3 text-base lg:text-sm" />
-          )}
-          <p className="text-xs text-gray-500">
-            {cta === "reply" ? "Su respuesta te llega como mensaje directo en Instagram o Messenger."
-              : cta === "phone" ? "Sale escrito en la imagen; no se puede tocar." : "La imagen no dirá cómo comprar."}
-          </p>
-        </div>
-      </fieldset>
-    </section>
-  );
-
   const destinations = (
-    <section className="bg-white border border-gray-200 rounded-xl p-4 lg:p-5 space-y-3">
+    <div className="space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <SectionTitle n={3}>Dónde</SectionTitle>
+        <p className="text-sm font-semibold">Dónde publicar</p>
         <RefreshButton status={meta.status} lastFetch={meta.lastFetch} onRefresh={meta.refresh} />
       </div>
       {destLoading ? (
@@ -395,40 +390,92 @@ export default function StudioPage() {
           </p>
         </div>
       )}
-    </section>
-  );
-
-  // Un solo canvas para escritorio y móvil: lo que se ve es exactamente lo que se publica
-  const preview = (
-    <section className="bg-white border border-gray-200 rounded-xl p-4 space-y-3">
-      <h3 className="text-xs font-bold tracking-wide text-gray-500 uppercase">Vista previa</h3>
-      <div className="relative mx-auto w-[220px] lg:w-[270px] aspect-[9/16] rounded-2xl overflow-hidden bg-gray-100 border border-gray-200">
-        <canvas ref={canvas} role="img" aria-label={product ? `Historia de ${title}` : "Vista previa vacía"} className={`w-full h-full ${product ? "" : "invisible"}`} />
-        {!product && <p className="absolute inset-0 flex items-center justify-center px-6 text-center text-sm text-gray-500">Elige un producto para ver tu historia</p>}
-        {product && photo && !img && !imgError && <Loader2 className="absolute top-1/3 left-1/2 -translate-x-1/2 w-7 h-7 animate-spin text-gray-500" />}
-      </div>
-      {imgError && <p role="alert" className="text-[13px] text-red-700">{imgError}</p>}
-    </section>
+    </div>
   );
 
   const publishButton = (cls: string) => (
-    <button type="button" disabled={!!missing || preparing} onClick={() => void openPublish()} className={`${cls} bg-emerald-700 text-white font-semibold disabled:opacity-50`}>
+    <button type="button" disabled={!!missing || preparing} onClick={() => void openPublish()} className={`${cls} rounded-xl bg-emerald-700 text-white font-semibold disabled:opacity-50`}>
       Publicar ahora
     </button>
   );
-  const at = (s: number) => (step === s ? "" : "hidden lg:block");
+  const nextStyle = STYLES[(STYLES.findIndex((x) => x.id === style) + 1) % STYLES.length];
+
+  const card = (
+    <div className="bg-white border border-gray-200 rounded-2xl p-6 grid grid-cols-[minmax(320px,400px)_minmax(0,1fr)] gap-8 items-start">
+      <div className="space-y-4 min-w-0 sticky top-4">
+        {!product || picking ? (
+          <>
+            <div className="flex items-center justify-between min-h-[36px]">
+              <h3 className="text-sm font-semibold">{product ? "Elige otro producto" : "Elige un producto"}</h3>
+              {product && <button type="button" onClick={() => setPicking(false)} className="min-h-[36px] px-2 text-sm font-semibold text-gray-600 hover:text-gray-900">Cancelar</button>}
+            </div>
+            {productList(picking, "max-h-[56vh]")}
+          </>
+        ) : (
+          <>
+            <button type="button" onClick={() => setPicking(true)} aria-label={`Cambiar producto: ${product.name}`} className="w-full min-h-[44px] px-3 rounded-lg border border-gray-200 flex items-center gap-2.5 text-left text-sm hover:bg-gray-50">
+              <Search className="w-4 h-4 text-gray-400 shrink-0" />
+              <span className="min-w-0 flex-1 truncate font-semibold text-gray-900">{product.name}</span>
+              <span className="text-[13px] font-semibold text-emerald-700">Cambiar</span>
+            </button>
+            {photoStrip}
+            <div className="relative mx-auto w-[min(270px,34vh)] min-w-[220px] aspect-[9/16] rounded-2xl overflow-hidden bg-gray-100 border border-gray-200">{preview}</div>
+            {imgError && <p role="alert" className="text-[13px] text-red-700 text-center">{imgError}</p>}
+            <div className="flex flex-wrap items-start justify-center gap-x-5 gap-y-3">
+            <div role="radiogroup" aria-label="Estilo" className="flex justify-center gap-2">
+              {STYLES.map((x) => (
+                <button key={x.id} type="button" role="radio" aria-checked={style === x.id} onClick={() => pickStyle(x.id)}
+                  className={`min-h-[36px] px-4 rounded-full border text-[13px] font-semibold ${style === x.id ? "border-emerald-600 bg-emerald-50 text-emerald-800" : "border-gray-200 text-gray-700 hover:bg-gray-50"}`}>{x.label}</button>
+              ))}
+            </div>
+            {zoomBar}
+            </div>
+            {img && <p className="text-center text-xs text-gray-500">Arrastra la foto para moverla.</p>}
+          </>
+        )}
+      </div>
+
+      <div className="space-y-5 min-w-0">
+        <div className="space-y-2">
+          {carousel("cards")}
+          <p aria-live="polite" className="text-center text-sm font-semibold text-gray-900">{templateLabel(template)}</p>
+        </div>
+        <fieldset disabled={!product} className="space-y-4 disabled:opacity-50">
+          {textField}{tagField}{sizesField}{priceField}{closingFields}
+        </fieldset>
+        <div className="border-t border-gray-100 pt-4">{destinations}</div>
+        <div className="sticky bottom-0 -mx-1 px-1 py-3 bg-white border-t border-gray-100 flex items-center justify-end gap-3">
+          {missing && <span className="text-sm text-gray-500 text-right">{missing}</span>}
+          {publishButton("shrink-0 min-h-[44px] px-6 text-sm")}
+        </div>
+      </div>
+    </div>
+  );
+
+  // Celular: la lista de productos; al escoger uno se abre el editor
+  const mobileStart = (
+    <div className="space-y-4">
+      {product && (
+        <button type="button" onClick={openEditor} className="w-full flex items-center gap-3 p-3 rounded-xl border border-emerald-600 bg-emerald-50 text-left">
+          <span className="w-12 shrink-0 aspect-[9/16] rounded-md overflow-hidden bg-gray-100"><StoryThumb img={img} content={content} view={view} scale={0.15} /></span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-sm font-semibold text-emerald-900">Seguir con tu historia</span>
+            <span className="block text-[13px] text-gray-700 truncate">{product.name} · {templateLabel(template)}</span>
+          </span>
+        </button>
+      )}
+      <section className="bg-white border border-gray-200 rounded-xl p-4 space-y-3">
+        <h3 className="text-sm font-semibold">{product ? "O empieza con otro producto" : "Elige un producto para tu historia"}</h3>
+        {productList()}
+      </section>
+    </div>
+  );
 
   return (
-    <div className="max-w-7xl mx-auto space-y-5 pb-28 lg:pb-10">
-      <div className="flex flex-wrap items-end gap-3">
-        <div className="flex-1 min-w-[260px]">
-          <h2 className="text-xl font-semibold text-gray-900">Estudio</h2>
-          <p className="text-sm text-gray-500">Arma una historia con tu producto y publícala en Instagram y Facebook.</p>
-        </div>
-        <div className={`hidden items-center gap-3 ${tab === "crear" ? "lg:flex" : ""}`}>
-          {missing && <span className="text-sm text-gray-500 max-w-xs text-right">{missing}</span>}
-          {publishButton("min-h-[44px] px-5 rounded-lg text-sm")}
-        </div>
+    <div className="max-w-7xl mx-auto space-y-5 pb-10">
+      <div>
+        <h2 className="text-xl font-semibold text-gray-900">Estudio</h2>
+        <p className="text-sm text-gray-500">Arma una historia con tu producto y publícala en Instagram y Facebook.</p>
       </div>
 
       <div role="tablist" aria-label="Estudio" className="flex gap-6 border-b border-gray-200">
@@ -444,41 +491,22 @@ export default function StudioPage() {
         <PublishedStories destination={dest} canPublish={canPublish} now={now} onEdit={edit} onCreate={() => goTo("crear")} />
       )}
 
-      {createSeen && <div className={tab === "crear" ? "space-y-5" : "hidden"}>
-      <div className="flex gap-1.5 lg:hidden">
-        {STEPS.map((s, i) => (
-          <button key={s} type="button" onClick={() => setStep(i)} aria-current={i === step} className="flex-1 flex flex-col gap-1.5 text-left min-h-[36px]">
-            <span className={`h-1 w-full rounded ${i <= step ? "bg-emerald-700" : "bg-gray-200"}`} />
-            <span className={`text-xs ${i === step ? "font-bold text-emerald-700" : "font-medium text-gray-500"}`}>{s}</span>
-          </button>
-        ))}
-      </div>
+      {createSeen && <div className={tab === "crear" ? "" : "hidden"}>{desktop ? card : mobileStart}</div>}
 
-      <div className="grid gap-5 items-start lg:grid-cols-[300px_minmax(0,1fr)_304px]">
-        <div className={at(0)}>{pick}</div>
-        <div className={`space-y-5 min-w-0 ${step === 0 ? "hidden lg:block" : ""}`}>
-          <div className={at(1)}>{build}</div>
-          <div className={at(2)}>{destinations}</div>
-        </div>
-        <div className={step === 0 ? "hidden lg:block" : ""}>{preview}</div>
-      </div>
-
-      {/* Móvil: por pasos */}
-      <div className="lg:hidden fixed inset-x-0 bottom-0 z-30 bg-white border-t border-gray-200 px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
-        {step === 2 && missing && <p className="pb-2 text-[13px] text-gray-600">{missing}</p>}
-        <div className="flex gap-2.5">
-          <button type="button" onClick={() => setStep((s) => s - 1)} disabled={step === 0}
-            className="flex-1 min-h-[48px] rounded-xl border border-gray-200 bg-white text-[15px] font-semibold text-gray-700 disabled:opacity-40 flex items-center justify-center gap-1">
-            <ChevronLeft className="w-4 h-4" />Atrás
-          </button>
-          {step < 2 ? (
-            <button type="button" disabled={!product} onClick={() => setStep((s) => s + 1)} className="flex-[2] min-h-[48px] rounded-xl bg-emerald-700 text-white text-[15px] font-semibold disabled:opacity-50">
-              Siguiente: {STEPS[step + 1]}
-            </button>
-          ) : publishButton("flex-[2] min-h-[48px] rounded-xl text-[15px]")}
-        </div>
-      </div>
-      </div>}
+      {editing && (
+        <MobileEditor productName={product!.name} productKey={String(picks)} templateName={templateLabel(template)}
+          styleName={STYLES.find((x) => x.id === style)!.label} onStyle={() => pickStyle(nextStyle.id)}
+          onClose={() => setParams({}, { replace: true })} notice={imgError}
+          preview={preview} carousel={carousel("circles")}
+          sheets={{
+            product: productList(false, "max-h-[40dvh]"),
+            photos: photoStrip,
+            text: <>{textField}{tagField}{priceField}{closingFields}</>,
+            sizes: sizesField || undefined,
+            zoom: <>{zoomBar}<p className="text-center text-[13px] text-gray-500">También puedes pellizcar con dos dedos, y mover la foto con uno.</p></>,
+            publish: <>{destinations}{missing && <p className="text-sm text-gray-600">{missing}</p>}{publishButton("w-full min-h-[48px] text-[15px]")}</>,
+          }} />
+      )}
 
       {dest && product && (
         <PublishDialog open={!!toPublish} onClose={() => setToPublish(null)} image={toPublish}

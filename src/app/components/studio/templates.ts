@@ -12,6 +12,8 @@ export const TEMPLATES: { id: StoryTemplate; label: string }[] = [
   { id: "ultimas", label: "Últimas piezas" },
   { id: "tallas", label: "Lista de tallas" },
 ];
+/** Se ven en el carrusel, apagadas */
+export const SOON: { id: string; label: string }[] = [{ id: "promo", label: "Promo o cupón" }];
 export const templateLabel = (id: string) => TEMPLATES.find((t) => t.id === id)?.label ?? id;
 export const asTemplate = (id: string | null | undefined): StoryTemplate => TEMPLATES.find((t) => t.id === id)?.id ?? "precio";
 

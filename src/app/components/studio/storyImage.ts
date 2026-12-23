@@ -11,6 +11,13 @@ const TOP = 250;
 const BOTTOM = 1670;
 const DARK = "20,16,14";
 
+/** Cómo se acomoda la foto: zoom 1 a 1.5 sobre el encuadre inicial, y cuánto se movió (en px de la historia) */
+export interface PhotoView { zoom: number; dx: number; dy: number }
+export const START_VIEW: PhotoView = { zoom: 1, dx: 0, dy: 0 };
+export const MAX_ZOOM = 1.5;
+/** Cómo quedó: el movimiento ya limitado, y si la foto se estira tanto que se puede ver borrosa */
+export interface Placement { dx: number; dy: number; blurry: boolean }
+
 export type StoryStyle = "card" | "panel";
 export interface StoryContent {
   title: string; price: string; style: StoryStyle;
@@ -28,6 +35,7 @@ export interface StoryContent {
    * la API no permite links en historias y un botón que no se puede tocar confunde.
    */
   cta: string | null;
+  view?: PhotoView;
 }
 
 
@@ -108,18 +116,74 @@ function extendEdge(ctx: CanvasRenderingContext2D, img: ImageBitmap, strip: numb
   ctx.drawImage(tiny, to[0], to[1], to[2], to[3]);
 }
 
-/** La foto completa, sin recortar, y su fondo extendido hasta llenar la historia. */
-function drawPhoto(ctx: CanvasRenderingContext2D, img: ImageBitmap, area: { y: number; h: number }) {
-  const s = Math.min(STORY_W / img.width, area.h / img.height);
+interface Box { x: number; y: number; w: number; h: number }
+const boxes = new WeakMap<ImageBitmap, Box | null>();
+
+/**
+ * Dónde está el producto, si la foto es de fondo liso (de estudio). Así se acerca solo cuando trae mucho margen.
+ * null = foto con ambiente: se usa completa.
+ */
+function productBox(img: ImageBitmap): Box | null {
+  if (boxes.has(img)) return boxes.get(img)!;
+  const k = Math.min(1, 240 / Math.max(img.width, img.height));
+  const W = Math.max(8, Math.round(img.width * k)), H = Math.max(8, Math.round(img.height * k));
+  const c = document.createElement("canvas");
+  c.width = W; c.height = H;
+  const ctx = c.getContext("2d", { willReadFrequently: true })!;
+  ctx.fillStyle = BASE; ctx.fillRect(0, 0, W, H);
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(img, 0, 0, W, H);
+  const d = ctx.getImageData(0, 0, W, H).data;
+  const px = (x: number, y: number) => { const i = (y * W + x) * 4; return [d[i], d[i + 1], d[i + 2]]; };
+  const border: number[][] = [];
+  for (let x = 0; x < W; x++) border.push(px(x, 0), px(x, H - 1));
+  for (let y = 1; y < H - 1; y++) border.push(px(0, y), px(W - 1, y));
+  const bg = [0, 1, 2].map((n) => border.map((p) => p[n]).sort((a, b) => a - b)[border.length >> 1]);
+  const far = (p: number[]) => Math.max(...bg.map((m, n) => Math.abs(p[n] - m)));
+  let box: Box | null = null;
+  if (border.filter((p) => far(p) <= 14).length / border.length >= 0.75) {
+    // Un renglón o columna cuenta si tiene al menos 2 puntos distintos al fondo: ignora motas sueltas
+    const cols = new Array(W).fill(0), rows = new Array(H).fill(0);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (far(px(x, y)) > 26) { cols[x]++; rows[y]++; }
+    const on = (n: number) => n >= 2;
+    const x0 = cols.findIndex(on), y0 = rows.findIndex(on), x1 = cols.findLastIndex(on), y1 = rows.findLastIndex(on);
+    // Algo muy chico o nada: mejor no adivinar
+    if (x0 >= 0 && y0 >= 0 && (x1 - x0) * (y1 - y0) > W * H * 0.01) {
+      const pad = Math.max(x1 - x0, y1 - y0) * 0.04;
+      const x = Math.max(0, x0 - pad), y = Math.max(0, y0 - pad);
+      box = { x: x / k, y: y / k, w: (Math.min(W, x1 + 1 + pad) - x) / k, h: (Math.min(H, y1 + 1 + pad) - y) / k };
+    }
+  }
+  boxes.set(img, box);
+  return box;
+}
+
+const clamp = (n: number, max: number) => Math.max(-max, Math.min(max, n));
+
+/** La foto acomodada en su espacio y su fondo extendido hasta llenar la historia. */
+function drawPhoto(ctx: CanvasRenderingContext2D, img: ImageBitmap, area: { y: number; h: number }, view: PhotoView): Placement {
+  const box = productBox(img);
+  const full = Math.min(STORY_W / img.width, area.h / img.height);
+  // Encuadre automático: el producto llena su espacio, sin estirar de más las fotos chicas
+  const base = box ? Math.max(full, Math.min((STORY_W - 120) / box.w, area.h / box.h, 1.5)) : full;
+  const s = base * Math.max(1, Math.min(MAX_ZOOM, view.zoom));
   const w = Math.round(img.width * s), h = Math.round(img.height * s);
-  const x = Math.round((STORY_W - w) / 2), y = Math.round(area.y + (area.h - h) / 2);
+  // Fondo liso: se mueve con libertad. Con ambiente: solo hasta donde hay foto
+  const dx = clamp(view.dx, box ? Math.max(200, (box.w * s) / 2) : Math.abs(w - STORY_W) / 2);
+  const dy = clamp(view.dy, box ? Math.max(200, (box.h * s) / 2) : Math.abs(h - area.h) / 2);
+  const focus = box ?? { x: 0, y: 0, w: img.width, h: img.height };
+  const x = Math.round(STORY_W / 2 - (focus.x + focus.w / 2) * s + dx);
+  const y = Math.round(area.y + area.h / 2 - (focus.y + focus.h / 2) * s + dy);
   const ex = Math.max(1, img.width * 0.02), ey = Math.max(1, img.height * 0.02);
-  // Arriba y abajo a todo lo ancho; a los lados solo si la foto es angosta
-  extendEdge(ctx, img, [0, 0, img.width, ey], 4, 1, [0, 0, STORY_W, y + 1]);
-  extendEdge(ctx, img, [0, img.height - ey, img.width, ey], 4, 1, [0, y + h - 1, STORY_W, STORY_H - y - h + 1]);
+  // Arriba y abajo a todo lo ancho; a los lados solo si la foto no llega
+  const left = Math.min(0, x), wide = Math.max(STORY_W, x + w) - left;
+  extendEdge(ctx, img, [0, 0, img.width, ey], 4, 1, [left, 0, wide, y + 1]);
+  extendEdge(ctx, img, [0, img.height - ey, img.width, ey], 4, 1, [left, y + h - 1, wide, STORY_H - y - h + 1]);
   extendEdge(ctx, img, [0, 0, ex, img.height], 1, 6, [0, y, x + 1, h]);
   extendEdge(ctx, img, [img.width - ex, 0, ex, img.height], 1, 6, [x + w - 1, y, STORY_W - x - w + 1, h]);
+  ctx.imageSmoothingQuality = "high";
   ctx.drawImage(img, x, y, w, h);
+  return { dx, dy, blurry: s > 1.9 };
 }
 
 /** Parte el título en máximo 2 líneas y baja la letra hasta que quepa. */
@@ -147,7 +211,7 @@ function fitTitle(ctx: CanvasRenderingContext2D, text: string, maxW: number) {
 }
 
 /** `scale` < 1 dibuja una miniatura con el mismo acomodo. */
-export function drawStory(canvas: HTMLCanvasElement, img: ImageBitmap | null, c: StoryContent, scale = 1) {
+export function drawStory(canvas: HTMLCanvasElement, img: ImageBitmap | null, c: StoryContent, scale = 1): Placement | null {
   canvas.width = Math.round(STORY_W * scale); canvas.height = Math.round(STORY_H * scale);
   const ctx = canvas.getContext("2d")!;
   ctx.scale(scale, scale);
@@ -177,7 +241,7 @@ export function drawStory(canvas: HTMLCanvasElement, img: ImageBitmap | null, c:
 
   // 2. Foto: ocupa lo que dejan libre el @ y el texto
   const photoY = c.handle ? TOP + 84 : TOP;
-  if (img) drawPhoto(ctx, img, { y: photoY, h: (c.style === "card" ? darkTop - 20 : darkTop - 70) - photoY });
+  const placed = !img ? null : drawPhoto(ctx, img, { y: photoY, h: (c.style === "card" ? darkTop - 20 : darkTop - 70) - photoY }, c.view ?? START_VIEW);
 
   // 3. Fondo oscuro para que el texto se lea sobre cualquier foto
   if (c.style === "card") {
@@ -248,6 +312,7 @@ export function drawStory(canvas: HTMLCanvasElement, img: ImageBitmap | null, c:
     ctx.fillStyle = "#f3ece5";
     ctx.fillText(c.cta, MARGIN, ctaY, maxW);
   }
+  return placed;
 }
 
 export const toJpg = (canvas: HTMLCanvasElement) =>
