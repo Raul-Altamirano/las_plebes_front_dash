@@ -5,12 +5,12 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { RefreshButton } from "../RefreshButton";
 import { PublishDialog, type Destination } from "./PublishDialog";
 import { usePublishedStories } from "../../store/PublishedStoriesContext";
+import { templateLabel } from "./templates";
 import { isLive, stateOf, type NetState } from "./storyState";
 import { getStoryPost, type PublishedNetwork, type PublishedRange, type PublishedStory, type StoryNetwork } from "../../../api/studio.api";
 
 const NETS: { id: StoryNetwork; label: string }[] = [{ id: "ig", label: "Instagram" }, { id: "fb", label: "Facebook" }];
 const RANGES: { id: PublishedRange; label: string }[] = [{ id: "live", label: "En vivo" }, { id: "7d", label: "Últimos 7 días" }, { id: "all", label: "Todas" }];
-const TEMPLATES: Record<string, string> = { precio: "Producto con precio" };
 const HOUR = 3_600_000;
 const POLL_MS = 3000;
 const POLL_MAX = 20;
@@ -46,6 +46,14 @@ function netText(n: PublishedNetwork, now: number) {
   }
 }
 
+/** La imagen no se actualiza: avisa si trae precio o tallas de ese día */
+function oldImage(s: PublishedStory) {
+  const price = s.price !== null ? `el precio de ese día (${money(s.price)})` : null;
+  const sizes = s.template === "nuevo" || s.template === "ultimas" ? "las tallas que había" : null;
+  const what = [price, sizes].filter(Boolean).join(" y ");
+  return what ? `La imagen lleva impreso ${what}. Si cambió algo, usa "Editar antes".` : undefined;
+}
+
 const present = (s: PublishedStory) => NETS.filter((n) => s.networks[n.id]).map((n) => ({ ...n, net: s.networks[n.id]! }));
 const nameOf = (s: PublishedStory) => s.product?.name || "Historia";
 const money = (n: number) => n.toLocaleString("es-MX", { style: "currency", currency: "MXN", minimumFractionDigits: Number.isInteger(n) ? 0 : 2 });
@@ -77,7 +85,7 @@ export function PublishedStories({ destination, canPublish, now, onEdit, onCreat
   destination: Destination | null; canPublish: boolean;
   /** Hora actual, avanza sola: de ahí salen las cuentas regresivas */
   now: number;
-  onEdit: (productId: string) => void; onCreate: () => void;
+  onEdit: (productId: string, template: string | null) => void; onCreate: () => void;
 }) {
   const [range, setRange] = useState<PublishedRange>("7d");
   const { lists, liveCount: countLive, ensureLoaded, refresh, loadMore } = usePublishedStories();
@@ -127,7 +135,7 @@ export function PublishedStories({ destination, canPublish, now, onEdit, onCreat
           <Picture key={s.id} story={s} className="w-[108px]" />
           <div className="min-w-0 space-y-1 text-[13px] text-gray-600">
             <p className="text-lg font-bold text-gray-900 leading-tight break-words">{nameOf(s)}</p>
-            {s.template && <p>{TEMPLATES[s.template] ?? s.template}</p>}
+            {s.template && <p>{templateLabel(s.template)}</p>}
             {s.price !== null && <p>{money(s.price)}</p>}
             <p>Publicada {ago(s.createdAt, now)}</p>
           </div>
@@ -159,9 +167,9 @@ export function PublishedStories({ destination, canPublish, now, onEdit, onCreat
             <div className="flex flex-wrap gap-2">
               <button type="button" disabled={!available.length} className={anyLive ? secondary : primary} onClick={() => ask({
                 story: s, networks: available,
-                notice: s.price !== null ? `La imagen lleva impreso el precio de ese día: ${money(s.price)}. Si cambió, usa "Editar antes".` : undefined,
+                notice: oldImage(s),
               })}>Publicar de nuevo</button>
-              {s.product?.id && <button type="button" className={secondary} onClick={() => { setSheet(false); onEdit(s.product!.id!); }}>Editar antes</button>}
+              {s.product?.id && <button type="button" className={secondary} onClick={() => { setSheet(false); onEdit(s.product!.id!, s.template); }}>Editar antes</button>}
             </div>
             {!available.length && <p className="text-xs text-gray-500">Para publicar de nuevo, revisa tu conexión en Canales → Meta.</p>}
           </div>
@@ -209,7 +217,7 @@ export function PublishedStories({ destination, canPublish, now, onEdit, onCreat
                     <Picture story={s} className="w-[72px]" />
                     <span className="min-w-0 flex-1 space-y-1.5">
                       <span className="block text-[15px] font-bold text-gray-900 break-words leading-tight">{nameOf(s)}</span>
-                      <span className="block text-xs text-gray-500">{s.template ? `${TEMPLATES[s.template] ?? s.template} · ` : ""}{ago(s.createdAt, now)}</span>
+                      <span className="block text-xs text-gray-500">{s.template ? `${templateLabel(s.template)} · ` : ""}{ago(s.createdAt, now)}</span>
                       {present(s).map((n) => <NetLine key={n.id} label={n.label} net={n.net} now={now} />)}
                     </span>
                   </button>
