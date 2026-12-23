@@ -1,6 +1,10 @@
 {
   "rewrites": [
     {
+      "source": "/api/accounts/activate",
+      "destination": "https://gak2niwa92.execute-api.us-east-1.amazonaws.com/api/auth/activate"
+    },
+    {
       "source": "/api/identity/:path*",
       "destination": "https://bjqd53qndxvche2oljwdzvf6z40zwojf.lambda-url.us-east-1.on.aws/:path*"
     },

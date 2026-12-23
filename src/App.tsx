@@ -48,6 +48,7 @@ import { Coverage } from "./app/pages/Coverage";
 import { UsersAndRoles } from "./app/pages/UsersAndRoles";
 import { Audit } from "./app/pages/Audit";
 import Login from "./app/pages/Login";
+import ActivateAccount from "./app/pages/ActivateAccount";
 import { SearchResults } from "./app/pages/SearchResults";
 
 import { MarketplacesProvider } from "./app/store/MarketplacesContext";
@@ -415,6 +416,7 @@ function App() {
                       </PublicOnly>
                     }
                   />
+                  <Route path="/activar" element={<ActivateAccount />} />
                   <Route path="/terms" element={<TermsAndConditions />} />
 
                   <Route
