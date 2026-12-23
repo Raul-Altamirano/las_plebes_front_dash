@@ -1,3 +1,4 @@
+import { dayForInput, endOfDayMx, startOfDayMx } from '../utils/mxDates';
 import { useState, useMemo } from 'react';
 import { Plus, Edit, Power, PowerOff, Trash2, Tag, Calendar, Target, AlertTriangle } from 'lucide-react';
 import { usePromotions } from '../store/PromotionsContext';
@@ -122,8 +123,8 @@ export default function Promotions() {
       name:             promo.name,
       type:             promo.type as DiscountType,
       value:            promo.value.toString(),
-      startsAt:         promo.startsAt ? promo.startsAt.split('T')[0] : '',
-      endsAt:           promo.endsAt   ? promo.endsAt.split('T')[0]   : '',
+      startsAt:         dayForInput(promo.startsAt),
+      endsAt:           dayForInput(promo.endsAt),
       isActive:         promo.isActive,
       couponRequired:   promo.couponRequired,
       stackable:        promo.stackable,
@@ -155,8 +156,8 @@ export default function Promotions() {
     }
 
     if (formData.startsAt && formData.endsAt &&
-        new Date(formData.endsAt) <= new Date(formData.startsAt)) {
-      errs.endsAt = 'La fecha de fin debe ser posterior a la de inicio';
+        formData.endsAt < formData.startsAt) {
+      errs.endsAt = 'La fecha de fin no puede ser antes de la de inicio';
     }
 
     if (!formData.scopeAll &&
@@ -196,8 +197,8 @@ export default function Promotions() {
       isActive:       formData.isActive,
       couponRequired: formData.couponRequired,
       stackable:      formData.stackable,
-      startsAt:       formData.startsAt ? new Date(formData.startsAt).toISOString() : undefined,
-      endsAt:         formData.endsAt   ? new Date(formData.endsAt).toISOString()   : undefined,
+      startsAt:       formData.startsAt ? startOfDayMx(formData.startsAt) : undefined,
+      endsAt:         formData.endsAt   ? endOfDayMx(formData.endsAt)   : undefined,
       scope,
       minSubtotal:    formData.minSubtotal    ? parseFloat(formData.minSubtotal)    : undefined,
       minDiscountPct: formData.minDiscountPct ? parseFloat(formData.minDiscountPct) : undefined,
