@@ -1,7 +1,7 @@
 // src/app/pages/StudioPage.tsx
 // Estudio de contenido (Marketing › Estudio): elegir producto, armar y publicar una historia en IG y FB.
 //
-// Primera versión: historia de foto con "Producto con precio". Lo demás sale como "Pronto".
+// Historia de foto con tres plantillas: producto con precio, nuevo ingreso y últimas piezas. Lo demás sale como "Pronto".
 // Dos pestañas: Crear y Publicadas (?tab=publicadas).
 // Reglas de la API:
 // - IG historias: sin stickers → el texto va impreso en la imagen; sin colaboradores ni ubicación.
@@ -13,6 +13,7 @@ import type { StoryNetwork } from "../../api/studio.api";
 import { PublishDialog, type Destination } from "../components/studio/PublishDialog";
 import { PublishedStories } from "../components/studio/PublishedStories";
 import { drawStory, loadPhoto, toJpg, type StoryStyle } from "../components/studio/storyImage";
+import { NEW_TAGS, TEMPLATES, asTemplate, pairs, stockLabel, stockOfPhoto, totalStock, type StoryTemplate } from "../components/studio/templates";
 import { PhotoGrid, ProductList, pesos } from "../components/storefront/PhotoPicker";
 import { Thumb } from "../components/planning/Thumb";
 import { useAuth } from "../store/AuthContext";
@@ -24,7 +25,14 @@ import { RefreshButton } from "../components/RefreshButton";
 import { productPhotos, storePrice } from "../types/storefront";
 import type { Product } from "../types/product";
 
-const SOON_TEMPLATES = ["Promo o cupón", "Nuevo ingreso", "Últimas piezas", "Lista de tallas"];
+const SOON_TEMPLATES = ["Lista de tallas", "Promo o cupón"];
+const newest = (a: Product, b: Product) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0);
+const fewest = (a: Product, b: Product) => totalStock(a) - totalStock(b);
+const hasStock = (p: Product) => totalStock(p) > 0;
+const added = (iso: string) => {
+  const t = Date.parse(iso);
+  return t ? `Agregado el ${new Date(t).toLocaleDateString("es-MX", { day: "numeric", month: "short", timeZone: "America/Mexico_City" })}` : "";
+};
 const STYLES: { id: StoryStyle; label: string }[] = [{ id: "card", label: "Tarjeta" }, { id: "panel", label: "Panel" }];
 const STYLE_KEY = "estudio.estilo";
 const savedStyle = (): StoryStyle => {
@@ -60,10 +68,18 @@ export default function StudioPage() {
   useEffect(() => { setNow(Date.now()); const id = setInterval(() => setNow(Date.now()), 30_000); return () => clearInterval(id); }, [tab]);
   const liveCount = usePublishedStories().liveCount(now);
 
-  const [product, setProduct] = useState<Product | null>(null);
+  const [template, setTemplate] = useState<StoryTemplate>("precio");
+  const [picked, setProduct] = useState<Product | null>(null);
+  const { products, status: productsStatus, lastFetch: productsFetch, refresh: refreshProducts } = useProducts();
+  // Con "Actualizar", la existencia del producto elegido también se renueva
+  const product = useMemo(() => (picked ? products.find((p) => p.id === picked.id) ?? picked : null), [picked, products]);
   const [photo, setPhoto] = useState<string | null>(null);
   const [title, setTitle] = useState("");
   const [priceText, setPriceText] = useState("");
+  const [showPrice, setShowPrice] = useState(true);
+  const [tag, setTag] = useState(NEW_TAGS[0]);
+  const [showSizes, setShowSizes] = useState(true);
+  const [hiddenSizes, setHiddenSizes] = useState<string[]>([]);
   const [whatsapp, setWhatsapp] = useState(true);
   const [showHandle, setShowHandle] = useState(true);
   const [style, setStyle] = useState<StoryStyle>(savedStyle);
@@ -100,14 +116,33 @@ export default function StudioPage() {
     return () => { current = false; };
   }, [photo]);
 
-  const price = parsePrice(priceText);
+  const isPrice = template === "precio";
+  const isLast = template === "ultimas";
+  const withPrice = isPrice || showPrice; // en "Producto con precio" no se puede quitar
+  const price = withPrice ? parsePrice(priceText) : null;
+  const stock = useMemo(() => (product && !isPrice ? stockOfPhoto(product, photo) : null), [product, photo, isPrice]);
+  // Al cambiar de color, las tallas que se quitaron ya no aplican
+  useEffect(() => { setHiddenSizes([]); }, [product?.id, stock?.color]);
+  const withSizes = isLast || showSizes;
+  const sizes = useMemo(
+    () => (withSizes ? stock?.sizes.map((s) => s.size).filter((s) => !hiddenSizes.includes(s)) ?? [] : []),
+    [stock, withSizes, hiddenSizes],
+  );
+  const note = !stock || !withSizes ? null
+    : sizes.length ? (isLast ? (sizes.length === 1 ? "Solo queda en:" : "Solo quedan en:") : (sizes.length === 1 ? "Talla disponible:" : "Tallas disponibles:"))
+    // Producto sin tallas (bolsas, cintos): dice cuántas piezas quedan
+    : isLast && !stock.sizes.length && stock.total > 0 ? (stock.total === 1 ? "Solo queda 1 pieza" : `Solo quedan ${stock.total} piezas`)
+    : null;
   const handle = dest ? (dest.igUsername ? `@${dest.igUsername}` : dest.pageName) : null;
   useEffect(() => {
     if (!product) return;
-    const content = { title, price: priceLabel(price), whatsapp, handle: showHandle ? handle : null };
+    const content = {
+      title, price: priceLabel(price), whatsapp, handle: showHandle ? handle : null, note, sizes,
+      tag: isPrice ? null : isLast ? { text: "Últimas piezas", tone: "last" as const } : { text: tag, tone: "new" as const },
+    };
     if (canvas.current) drawStory(canvas.current, img, { ...content, style });
     for (const { id } of STYLES) { const c = thumbs.current[id]; if (c) drawStory(c, img, { ...content, style: id }, 0.2); }
-  }, [img, title, price, whatsapp, product, showHandle, handle, style, createSeen]);
+  }, [img, title, price, whatsapp, product, showHandle, handle, style, createSeen, template, tag, note, sizes]);
 
   const choose = (p: Product) => {
     setProduct(p); setTitle(p.name);
@@ -121,11 +156,10 @@ export default function StudioPage() {
     try { localStorage.setItem(STYLE_KEY, id); } catch { /* sin almacenamiento: solo dura esta visita */ }
   };
 
-  // "Editar antes" desde Publicadas: abre Crear con ese producto y su precio de hoy
-  const { products, status: productsStatus } = useProducts();
+  // "Editar antes" desde Publicadas: abre Crear con esa plantilla y producto, con su precio y existencia de hoy
   const [editId, setEditId] = useState<string | null>(null);
   const [editError, setEditError] = useState(false);
-  const edit = (id: string) => { setProduct(null); setPhoto(null); setEditError(false); setEditId(id); setStep(1); goTo("crear"); };
+  const edit = (id: string, from: string | null) => { setTemplate(asTemplate(from)); setProduct(null); setPhoto(null); setEditError(false); setEditId(id); setStep(1); goTo("crear"); };
   useEffect(() => {
     if (!editId) return;
     const p = products.find((x) => x.id === editId);
@@ -141,7 +175,9 @@ export default function StudioPage() {
     : imgError ? imgError
     : !img ? "Cargando la foto…"
     : !title.trim() ? "Escribe el texto principal."
-    : price === null ? "Escribe el precio."
+    : withPrice && price === null ? (isPrice ? "Escribe el precio." : "Escribe el precio o quítalo.")
+    : isLast && stock && stock.total <= 0 ? (stock.color ? `Ya no hay existencia en ${stock.color}. Elige otra foto o producto.` : "Este producto ya no tiene existencia.")
+    : isLast && stock?.sizes.length && !sizes.length ? "Deja al menos una talla."
     : destLoading ? "Revisando tu conexión con Meta…"
     : !dest ? destError
     : !networks.length ? "Elige Instagram o Facebook."
@@ -159,6 +195,18 @@ export default function StudioPage() {
   const pick = (
     <section className="bg-white border border-gray-200 rounded-xl p-4 space-y-3">
       <SectionTitle n={1}>Qué publicar</SectionTitle>
+      <div className="space-y-2">
+        <p className="text-sm font-semibold">Plantilla</p>
+        <div role="radiogroup" aria-label="Plantilla" className="flex flex-wrap gap-2 text-[13px] font-semibold">
+          {TEMPLATES.map((t) => (
+            <button key={t.id} type="button" role="radio" aria-checked={template === t.id} onClick={() => setTemplate(t.id)}
+              className={`min-h-[44px] lg:min-h-[36px] px-3 rounded-full border text-[13px] font-semibold inline-flex items-center gap-1.5 ${template === t.id ? "border-emerald-600 bg-emerald-50 text-emerald-800" : "border-gray-200 text-gray-700 hover:bg-gray-50"}`}>
+              {template === t.id && <Check className="w-3.5 h-3.5" />}{t.label}
+            </button>
+          ))}
+        </div>
+        <p className="text-xs text-gray-500">Pronto: {SOON_TEMPLATES.join(" y ")}.</p>
+      </div>
       {editError && !product && <p role="alert" className="text-[13px] text-amber-900 bg-amber-50 rounded-lg px-3 py-2">No encontramos el producto de esa historia. Elige uno.</p>}
       {product ? (
         <div className="space-y-3 min-w-0">
@@ -169,15 +217,22 @@ export default function StudioPage() {
           <PhotoGrid photos={productPhotos(product)} selected={photo} onPick={setPhoto} />
         </div>
       ) : (
-        <ProductList>
+        <>
+        {!isPrice && <p className="text-xs text-gray-500">{isLast ? "Primero los que tienen menos existencia." : "Primero los más nuevos."}</p>}
+        <ProductList compare={isPrice ? undefined : isLast ? fewest : newest} filter={isLast ? hasStock : undefined}
+          empty={isLast ? "Ningún producto activo tiene existencia." : undefined}>
           {(p) => (
             <button key={p.id} type="button" onClick={() => choose(p)} className="w-full flex items-center gap-3 p-2 min-h-[60px] text-left hover:bg-gray-50">
               <Thumb url={productPhotos(p)[0]?.url} alt={p.name} size={48} />
-              <span className="min-w-0 flex-1 text-sm font-medium text-gray-900 truncate">{p.name}</span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-sm font-medium text-gray-900 truncate">{p.name}</span>
+                {!isPrice && <span className="block text-xs text-gray-500">{isLast ? stockLabel(p) : [added(p.createdAt), hasStock(p) ? "" : "sin existencia"].filter(Boolean).join(" · ")}</span>}
+              </span>
               <span className="text-sm text-gray-600">{pesos(storePrice(p))}</span>
             </button>
           )}
         </ProductList>
+        </>
       )}
     </section>
   );
@@ -191,15 +246,6 @@ export default function StudioPage() {
           <span className="flex-1 min-h-[44px] rounded-lg bg-white shadow-sm flex items-center justify-center">Historia</span>
           <span className="flex-1 min-h-[44px] flex flex-col items-center justify-center text-gray-400 leading-tight">Reel<Soon /></span>
           <span className="flex-1 min-h-[44px] flex flex-col items-center justify-center text-gray-400 leading-tight">Publicación<Soon /></span>
-        </div>
-      </div>
-      <div className="space-y-2">
-        <p className="text-sm font-semibold">Plantilla</p>
-        <div className="flex flex-wrap gap-2 text-[13px] font-semibold">
-          <span className="min-h-[36px] px-3 rounded-full border border-emerald-600 bg-emerald-50 text-emerald-800 inline-flex items-center gap-1.5"><Check className="w-3.5 h-3.5" />Producto con precio</span>
-          {SOON_TEMPLATES.map((t) => (
-            <span key={t} className="min-h-[36px] px-3 rounded-full border border-gray-200 text-gray-400 inline-flex items-center gap-1.5">{t}<Soon /></span>
-          ))}
         </div>
       </div>
       <fieldset disabled={!product} className="space-y-3 disabled:opacity-50">
@@ -221,10 +267,60 @@ export default function StudioPage() {
           Texto principal
           <input value={title} maxLength={80} onChange={(e) => setTitle(e.target.value)} className="min-h-[44px] border border-gray-200 rounded-lg px-3 text-base lg:text-sm font-normal" />
         </label>
-        <label className="flex flex-col gap-1.5 text-sm font-semibold max-w-[200px]">
+        {template === "nuevo" && (
+          <div className="space-y-2">
+            <p className="text-sm font-semibold">Etiqueta</p>
+            <div role="radiogroup" aria-label="Etiqueta" className="flex flex-wrap gap-2 text-[13px] font-semibold">
+              {NEW_TAGS.map((t) => (
+                <button key={t} type="button" role="radio" aria-checked={tag === t} onClick={() => setTag(t)}
+                  className={`min-h-[44px] lg:min-h-[36px] px-3 rounded-full border text-[13px] font-semibold ${tag === t ? "border-emerald-600 bg-emerald-50 text-emerald-800" : "border-gray-200 text-gray-700 hover:bg-gray-50"}`}>{t}</button>
+              ))}
+            </div>
+          </div>
+        )}
+        {stock && (
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-sm font-semibold">Tallas con existencia{stock.color ? ` en ${stock.color}` : ""}</p>
+              <RefreshButton status={productsStatus} lastFetch={productsFetch} onRefresh={refreshProducts} />
+            </div>
+            {!isLast && stock.sizes.length > 0 && (
+              <label className="flex items-center gap-2.5 min-h-[44px] text-sm">
+                <input type="checkbox" checked={showSizes} onChange={(e) => setShowSizes(e.target.checked)} className="w-[18px] h-[18px] accent-emerald-700" />
+                Mostrar las tallas en la imagen
+              </label>
+            )}
+            {stock.sizes.length > 0 && withSizes && (
+              <>
+                <div className="flex flex-wrap gap-2">
+                  {stock.sizes.map((s) => {
+                    const on = !hiddenSizes.includes(s.size);
+                    return (
+                      <button key={s.size} type="button" aria-pressed={on} onClick={() => setHiddenSizes((h) => (on ? [...h, s.size] : h.filter((x) => x !== s.size)))}
+                        className={`min-h-[44px] min-w-[52px] px-2.5 rounded-lg border text-center leading-tight ${on ? "border-emerald-600 bg-emerald-50 text-emerald-900" : "border-gray-200 text-gray-400 line-through"}`}>
+                        <span className="block text-sm font-semibold">{s.size}</span>
+                        <span className="block text-[11px]">{pairs(s.stock)}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="text-xs text-gray-500">Toca una talla para quitarla de la imagen. No cambia tu inventario.</p>
+              </>
+            )}
+            {stock.total <= 0 && <p className="text-[13px] text-amber-900 bg-amber-50 rounded-lg px-3 py-2">No hay existencia{stock.color ? ` en ${stock.color}` : ""} según el inventario.</p>}
+            {stock.mixed && <p className="text-[13px] text-amber-900 bg-amber-50 rounded-lg px-3 py-2">Esta foto no dice de qué color es, así que se juntan las tallas de todos los colores.</p>}
+          </div>
+        )}
+        {!isPrice && (
+          <label className="flex items-center gap-2.5 min-h-[44px] text-sm">
+            <input type="checkbox" checked={showPrice} onChange={(e) => setShowPrice(e.target.checked)} className="w-[18px] h-[18px] accent-emerald-700" />
+            Mostrar el precio
+          </label>
+        )}
+        {withPrice && <label className="flex flex-col gap-1.5 text-sm font-semibold max-w-[200px]">
           Precio
           <input value={priceText} inputMode="decimal" placeholder="Ej. 1299" onChange={(e) => setPriceText(e.target.value)} className="min-h-[44px] border border-gray-200 rounded-lg px-3 text-base lg:text-sm font-normal" />
-        </label>
+        </label>}
         {handle && (
           <label className="flex items-center gap-2.5 min-h-[44px] text-sm">
             <input type="checkbox" checked={showHandle} onChange={(e) => setShowHandle(e.target.checked)} className="w-[18px] h-[18px] accent-emerald-700" />
@@ -357,7 +453,7 @@ export default function StudioPage() {
 
       {dest && product && (
         <PublishDialog open={!!toPublish} onClose={() => setToPublish(null)} image={toPublish}
-          networks={networks} destination={dest} product={{ id: product.id, name: product.name }} price={price} />
+          networks={networks} destination={dest} product={{ id: product.id, name: product.name }} price={price} template={template} />
       )}
     </div>
   );

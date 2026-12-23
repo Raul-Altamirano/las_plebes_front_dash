@@ -1,4 +1,4 @@
-// Arma la historia "Producto con precio" en el navegador: 1080 × 1920, JPG.
+// Arma la historia (producto con precio, nuevo ingreso o últimas piezas) en el navegador: 1080 × 1920, JPG.
 // El texto va impreso porque la API de Instagram no permite stickers.
 // Lo importante queda entre TOP y BOTTOM: arriba y abajo la app encima su propia interfaz.
 // Dos estilos: "card" (tarjeta sobre el fondo de la foto) y "panel" (oscuro hasta abajo).
@@ -16,6 +16,39 @@ export interface StoryContent {
   title: string; price: string; whatsapp: boolean; style: StoryStyle;
   /** Va arriba: "@tienda". null = no se muestra */
   handle: string | null;
+  /** Etiqueta arriba del título: "Nuevo ingreso", "Últimas piezas" */
+  tag?: { text: string; tone: "new" | "last" } | null;
+  /** Renglón arriba de las tallas: "Solo quedan en:" */
+  note?: string | null;
+  sizes?: string[];
+}
+
+const TAG_COLOR = { new: ["#f1d9a7", "#3f2703"], last: ["#f2a08f", "#46110a"] } as const;
+const CHIP_H = 68, CHIP_GAP = 14;
+
+/** Acomoda las tallas en máximo 2 renglones; achica la letra y, si de plano no caben, dice cuántas faltan. */
+function fitSizes(ctx: CanvasRenderingContext2D, sizes: string[], maxW: number) {
+  const layout = (list: string[], font: number) => {
+    ctx.font = `700 ${font}px ${FONT}`;
+    const rows: { text: string; w: number }[][] = [];
+    let used = Infinity;
+    for (const text of list) {
+      const w = Math.min(maxW, Math.max(CHIP_H, ctx.measureText(text).width + 40));
+      if (used + CHIP_GAP + w > maxW) { rows.push([]); used = -CHIP_GAP; }
+      rows[rows.length - 1].push({ text, w });
+      used += CHIP_GAP + w;
+    }
+    return rows;
+  };
+  for (const font of [38, 34, 30]) {
+    const rows = layout(sizes, font);
+    if (rows.length <= 2) return { rows, font };
+  }
+  for (let n = sizes.length - 1; n > 1; n--) {
+    const rows = layout([...sizes.slice(0, n), `+${sizes.length - n}`], 30);
+    if (rows.length <= 2) return { rows, font: 30 };
+  }
+  return { rows: layout(sizes.slice(0, 1), 30), font: 30 };
 }
 
 /** Baja la foto con CORS. `reload` evita la copia en caché de los <img>, que no trae el permiso. */
@@ -113,15 +146,23 @@ export function drawStory(canvas: HTMLCanvasElement, img: ImageBitmap | null, c:
   ctx.textAlign = "left";
   const maxW = STORY_W - MARGIN * 2;
 
-  // 1. Acomodo de abajo hacia arriba: botón, precio, título
+  // 1. Acomodo de abajo hacia arriba: botón, precio, tallas, título y etiqueta
   const buttonY = BOTTOM - (c.style === "card" ? 48 : 0);
   const priceY = buttonY - (c.whatsapp ? 136 : 0);
-  const titleY = priceY - (c.price ? 118 : 0);
+  let y = priceY - (c.price ? 118 : 0); // línea base de lo que sigue
+  const chips = c.sizes?.length ? fitSizes(ctx, c.sizes, maxW) : null;
+  const chipsH = chips ? chips.rows.length * CHIP_H + (chips.rows.length - 1) * CHIP_GAP : 0;
+  const chipsTop = y - 8 - chipsH;
+  if (chips) y = chipsTop - 26;
+  const noteY = y;
+  if (c.note) y -= 68;
+  const titleY = y;
   const title = c.title.trim() ? fitTitle(ctx, c.title, maxW) : null;
   const textTop = title
     ? titleY - (title.lines.length - 1) * title.size * 1.12 - title.size * 0.76
     : priceY - 80;
-  const darkTop = Math.round(textTop - (c.style === "card" ? 52 : 24));
+  const tagTop = textTop - 28 - 64;
+  const darkTop = Math.round((c.tag ? tagTop : textTop) - (c.style === "card" ? 52 : 24));
 
   // 2. Foto: ocupa lo que dejan libre el @ y el texto
   const photoY = c.handle ? TOP + 84 : TOP;
@@ -153,6 +194,35 @@ export function drawStory(canvas: HTMLCanvasElement, img: ImageBitmap | null, c:
     ctx.font = `700 ${title.size}px ${FONT}`;
     ctx.fillStyle = "#ece7e2";
     [...title.lines].reverse().forEach((l, i) => ctx.fillText(l, MARGIN, titleY - i * title.size * 1.12));
+  }
+  if (c.tag) {
+    const [bg, fg] = TAG_COLOR[c.tag.tone];
+    ctx.font = `800 36px ${FONT}`;
+    ctx.fillStyle = bg;
+    ctx.beginPath(); ctx.roundRect(MARGIN, tagTop, ctx.measureText(c.tag.text).width + 48, 64, 14); ctx.fill();
+    ctx.fillStyle = fg;
+    ctx.fillText(c.tag.text, MARGIN + 24, tagTop + 45);
+  }
+  if (c.note) {
+    ctx.font = `500 38px ${FONT}`;
+    ctx.fillStyle = "#d8cfc7";
+    ctx.fillText(c.note, MARGIN, noteY, maxW);
+  }
+  if (chips) {
+    ctx.font = `700 ${chips.font}px ${FONT}`;
+    ctx.strokeStyle = "#cfc4bb"; ctx.lineWidth = 3;
+    ctx.fillStyle = "#ffffff";
+    ctx.textAlign = "center";
+    chips.rows.forEach((row, r) => {
+      let x = MARGIN;
+      const top = chipsTop + r * (CHIP_H + CHIP_GAP);
+      for (const { text, w } of row) {
+        ctx.beginPath(); ctx.roundRect(x + 1.5, top + 1.5, w - 3, CHIP_H - 3, 12); ctx.stroke();
+        ctx.fillText(text, x + w / 2, top + CHIP_H / 2 + chips.font * 0.36, w - 16);
+        x += w + CHIP_GAP;
+      }
+    });
+    ctx.textAlign = "left";
   }
   if (c.price) {
     ctx.font = `800 104px ${FONT}`;

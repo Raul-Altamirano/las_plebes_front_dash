@@ -14,16 +14,22 @@ import type { Product } from "../../types/product";
 export const pesos = (n: number) => n.toLocaleString("es-MX", { style: "currency", currency: "MXN", maximumFractionDigits: 0 });
 
 /** Productos a la venta, buscables por nombre o SKU */
-export function ProductList({ children, exclude }: { children: (p: Product) => ReactNode; exclude?: Set<string> }) {
+export function ProductList({ children, exclude, filter, compare, empty }: {
+  children: (p: Product) => ReactNode; exclude?: Set<string>;
+  filter?: (p: Product) => boolean;
+  /** Orden; por nombre si no se da (y para los empates) */
+  compare?: (a: Product, b: Product) => number;
+  empty?: string;
+}) {
   const { products, status, ensureLoaded, refresh } = useProducts();
   useEnsureLoaded(ensureLoaded);
   const [q, setQ] = useState("");
   const list = useMemo(() => {
     const n = normalize(q.trim());
     return products
-      .filter((p) => p.status === "ACTIVE" && !exclude?.has(p.id) && (!n || normalize(`${p.name} ${p.sku ?? ""}`).includes(n)))
-      .sort((a, b) => a.name.localeCompare(b.name, "es"));
-  }, [products, q, exclude]);
+      .filter((p) => p.status === "ACTIVE" && !exclude?.has(p.id) && (!filter || filter(p)) && (!n || normalize(`${p.name} ${p.sku ?? ""}`).includes(n)))
+      .sort((a, b) => compare?.(a, b) || a.name.localeCompare(b.name, "es"));
+  }, [products, q, exclude, filter, compare]);
 
   return (
     <div className="space-y-3 min-w-0">
@@ -37,7 +43,7 @@ export function ProductList({ children, exclude }: { children: (p: Product) => R
           <p className="p-4 text-sm text-gray-500">
             {status === "loading" || status === "idle" ? "Cargando productos…"
               : status === "error" ? <>No se pudieron cargar. <button type="button" className="underline" onClick={() => void refresh()}>Reintentar</button></>
-              : "No hay productos activos con ese nombre."}
+              : (!q.trim() && empty) || "No hay productos activos con ese nombre."}
           </p>
         )}
       </div>
