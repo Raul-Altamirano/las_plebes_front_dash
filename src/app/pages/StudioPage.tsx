@@ -1,7 +1,7 @@
 // src/app/pages/StudioPage.tsx
 // Estudio de contenido (Marketing › Estudio): elegir producto, armar y publicar una historia en IG y FB.
 //
-// Historia de foto con tres plantillas: producto con precio, nuevo ingreso y últimas piezas. Lo demás sale como "Pronto".
+// Historia de foto con cuatro plantillas: producto con precio, nuevo ingreso, últimas piezas y lista de tallas. Lo demás sale como "Pronto".
 // Dos pestañas: Crear y Publicadas (?tab=publicadas).
 // Reglas de la API:
 // - IG historias: sin stickers → el texto va impreso en la imagen; sin colaboradores ni ubicación.
@@ -13,7 +13,7 @@ import type { StoryNetwork } from "../../api/studio.api";
 import { PublishDialog, type Destination } from "../components/studio/PublishDialog";
 import { PublishedStories } from "../components/studio/PublishedStories";
 import { drawStory, loadPhoto, toJpg, type StoryStyle } from "../components/studio/storyImage";
-import { NEW_TAGS, TEMPLATES, asTemplate, pairs, stockLabel, stockOfPhoto, totalStock, type StoryTemplate } from "../components/studio/templates";
+import { NEW_TAGS, TEMPLATES, asTemplate, pairs, shortSizes, stockLabel, stockOfPhoto, totalStock, type StoryTemplate } from "../components/studio/templates";
 import { PhotoGrid, ProductList, pesos } from "../components/storefront/PhotoPicker";
 import { Thumb } from "../components/planning/Thumb";
 import { useAuth } from "../store/AuthContext";
@@ -25,7 +25,14 @@ import { RefreshButton } from "../components/RefreshButton";
 import { productPhotos, storePrice } from "../types/storefront";
 import type { Product } from "../types/product";
 
-const SOON_TEMPLATES = ["Lista de tallas", "Promo o cupón"];
+// La API no permite links en historias: responderla es la acción que sí funciona (llega al DM)
+type Cta = "reply" | "phone" | "none";
+const CTAS: { id: Cta; label: string }[] = [
+  { id: "reply", label: "Responder la historia" }, { id: "phone", label: "Mi WhatsApp" }, { id: "none", label: "Nada" },
+];
+const REPLY_TEXT = "Para comprar, responde esta historia";
+const PHONE_KEY = "estudio.whatsapp";
+const savedPhone = () => { try { return localStorage.getItem(PHONE_KEY) ?? ""; } catch { return ""; } };
 const newest = (a: Product, b: Product) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0);
 const fewest = (a: Product, b: Product) => totalStock(a) - totalStock(b);
 const hasStock = (p: Product) => totalStock(p) > 0;
@@ -80,7 +87,8 @@ export default function StudioPage() {
   const [tag, setTag] = useState(NEW_TAGS[0]);
   const [showSizes, setShowSizes] = useState(true);
   const [hiddenSizes, setHiddenSizes] = useState<string[]>([]);
-  const [whatsapp, setWhatsapp] = useState(true);
+  const [cta, setCta] = useState<Cta>("reply");
+  const [phone, setPhone] = useState(savedPhone);
   const [showHandle, setShowHandle] = useState(true);
   const [style, setStyle] = useState<StoryStyle>(savedStyle);
   const [wanted, setWanted] = useState<Record<StoryNetwork, boolean>>({ ig: true, fb: true });
@@ -118,31 +126,36 @@ export default function StudioPage() {
 
   const isPrice = template === "precio";
   const isLast = template === "ultimas";
+  const isSizes = template === "tallas";
   const withPrice = isPrice || showPrice; // en "Producto con precio" no se puede quitar
   const price = withPrice ? parsePrice(priceText) : null;
   const stock = useMemo(() => (product && !isPrice ? stockOfPhoto(product, photo) : null), [product, photo, isPrice]);
   // Al cambiar de color, las tallas que se quitaron ya no aplican
   useEffect(() => { setHiddenSizes([]); }, [product?.id, stock?.color]);
-  const withSizes = isLast || showSizes;
+  const withSizes = isLast || isSizes || showSizes;
+  const available = useMemo(() => stock?.sizes.filter((s) => s.stock > 0) ?? [], [stock]);
   const sizes = useMemo(
-    () => (withSizes ? stock?.sizes.map((s) => s.size).filter((s) => !hiddenSizes.includes(s)) ?? [] : []),
-    [stock, withSizes, hiddenSizes],
+    () => (withSizes ? available.map((s) => s.size).filter((s) => !hiddenSizes.includes(s)) : []),
+    [available, withSizes, hiddenSizes],
   );
+  // Lo que se dibuja: máximo 6; si son más, por rangos ("25 al 30")
+  const drawn = useMemo(() => shortSizes(sizes, stock?.sizes.map((s) => s.size) ?? []), [sizes, stock]);
+  const ctaText = cta === "reply" ? REPLY_TEXT : cta === "phone" && phone.trim() ? `WhatsApp: ${phone.trim()}` : null;
   const note = !stock || !withSizes ? null
     : sizes.length ? (isLast ? (sizes.length === 1 ? "Solo queda en:" : "Solo quedan en:") : (sizes.length === 1 ? "Talla disponible:" : "Tallas disponibles:"))
     // Producto sin tallas (bolsas, cintos): dice cuántas piezas quedan
-    : isLast && !stock.sizes.length && stock.total > 0 ? (stock.total === 1 ? "Solo queda 1 pieza" : `Solo quedan ${stock.total} piezas`)
+    : isLast && !available.length && stock.total > 0 ? (stock.total === 1 ? "Solo queda 1 pieza" : `Solo quedan ${stock.total} piezas`)
     : null;
   const handle = dest ? (dest.igUsername ? `@${dest.igUsername}` : dest.pageName) : null;
   useEffect(() => {
     if (!product) return;
     const content = {
-      title, price: priceLabel(price), whatsapp, handle: showHandle ? handle : null, note, sizes,
-      tag: isPrice ? null : isLast ? { text: "Últimas piezas", tone: "last" as const } : { text: tag, tone: "new" as const },
+      title, price: priceLabel(price), cta: ctaText, bigSizes: isSizes, handle: showHandle ? handle : null, note, sizes: drawn,
+      tag: isPrice || isSizes ? null : isLast ? { text: "Últimas piezas", tone: "last" as const } : { text: tag, tone: "new" as const },
     };
     if (canvas.current) drawStory(canvas.current, img, { ...content, style });
     for (const { id } of STYLES) { const c = thumbs.current[id]; if (c) drawStory(c, img, { ...content, style: id }, 0.2); }
-  }, [img, title, price, whatsapp, product, showHandle, handle, style, createSeen, template, tag, note, sizes]);
+  }, [img, title, price, ctaText, product, showHandle, handle, style, createSeen, template, tag, note, drawn]);
 
   const choose = (p: Product) => {
     setProduct(p); setTitle(p.name);
@@ -176,8 +189,10 @@ export default function StudioPage() {
     : !img ? "Cargando la foto…"
     : !title.trim() ? "Escribe el texto principal."
     : withPrice && price === null ? (isPrice ? "Escribe el precio." : "Escribe el precio o quítalo.")
-    : isLast && stock && stock.total <= 0 ? (stock.color ? `Ya no hay existencia en ${stock.color}. Elige otra foto o producto.` : "Este producto ya no tiene existencia.")
-    : isLast && stock?.sizes.length && !sizes.length ? "Deja al menos una talla."
+    : isSizes && stock && !stock.sizes.length ? "Este producto no tiene tallas."
+    : (isLast || isSizes) && stock && stock.total <= 0 ? (stock.color ? `Ya no hay existencia en ${stock.color}. Elige otra foto o producto.` : "Este producto ya no tiene existencia.")
+    : (isLast || isSizes) && available.length && !sizes.length ? "Deja al menos una talla."
+    : cta === "phone" && phone.replace(/\D/g, "").length < 10 ? "Escribe tu WhatsApp a 10 dígitos."
     : destLoading ? "Revisando tu conexión con Meta…"
     : !dest ? destError
     : !networks.length ? "Elige Instagram o Facebook."
@@ -205,7 +220,7 @@ export default function StudioPage() {
             </button>
           ))}
         </div>
-        <p className="text-xs text-gray-500">Pronto: {SOON_TEMPLATES.join(" y ")}.</p>
+        <p className="text-xs text-gray-500">Pronto: Promo o cupón.</p>
       </div>
       {editError && !product && <p role="alert" className="text-[13px] text-amber-900 bg-amber-50 rounded-lg px-3 py-2">No encontramos el producto de esa historia. Elige uno.</p>}
       {product ? (
@@ -218,15 +233,15 @@ export default function StudioPage() {
         </div>
       ) : (
         <>
-        {!isPrice && <p className="text-xs text-gray-500">{isLast ? "Primero los que tienen menos existencia." : "Primero los más nuevos."}</p>}
-        <ProductList compare={isPrice ? undefined : isLast ? fewest : newest} filter={isLast ? hasStock : undefined}
-          empty={isLast ? "Ningún producto activo tiene existencia." : undefined}>
+        {!isPrice && !isSizes && <p className="text-xs text-gray-500">{isLast ? "Primero los que tienen menos existencia." : "Primero los más nuevos."}</p>}
+        <ProductList compare={isPrice || isSizes ? undefined : isLast ? fewest : newest} filter={isLast || isSizes ? hasStock : undefined}
+          empty={isLast || isSizes ? "Ningún producto activo tiene existencia." : undefined}>
           {(p) => (
             <button key={p.id} type="button" onClick={() => choose(p)} className="w-full flex items-center gap-3 p-2 min-h-[60px] text-left hover:bg-gray-50">
               <Thumb url={productPhotos(p)[0]?.url} alt={p.name} size={48} />
               <span className="min-w-0 flex-1">
                 <span className="block text-sm font-medium text-gray-900 truncate">{p.name}</span>
-                {!isPrice && <span className="block text-xs text-gray-500">{isLast ? stockLabel(p) : [added(p.createdAt), hasStock(p) ? "" : "sin existencia"].filter(Boolean).join(" · ")}</span>}
+                {!isPrice && <span className="block text-xs text-gray-500">{isLast || isSizes ? stockLabel(p) : [added(p.createdAt), hasStock(p) ? "" : "sin existencia"].filter(Boolean).join(" · ")}</span>}
               </span>
               <span className="text-sm text-gray-600">{pesos(storePrice(p))}</span>
             </button>
@@ -284,16 +299,16 @@ export default function StudioPage() {
               <p className="text-sm font-semibold">Tallas con existencia{stock.color ? ` en ${stock.color}` : ""}</p>
               <RefreshButton status={productsStatus} lastFetch={productsFetch} onRefresh={refreshProducts} />
             </div>
-            {!isLast && stock.sizes.length > 0 && (
+            {template === "nuevo" && available.length > 0 && (
               <label className="flex items-center gap-2.5 min-h-[44px] text-sm">
                 <input type="checkbox" checked={showSizes} onChange={(e) => setShowSizes(e.target.checked)} className="w-[18px] h-[18px] accent-emerald-700" />
                 Mostrar las tallas en la imagen
               </label>
             )}
-            {stock.sizes.length > 0 && withSizes && (
+            {available.length > 0 && withSizes && (
               <>
                 <div className="flex flex-wrap gap-2">
-                  {stock.sizes.map((s) => {
+                  {available.map((s) => {
                     const on = !hiddenSizes.includes(s.size);
                     return (
                       <button key={s.size} type="button" aria-pressed={on} onClick={() => setHiddenSizes((h) => (on ? [...h, s.size] : h.filter((x) => x !== s.size)))}
@@ -304,7 +319,7 @@ export default function StudioPage() {
                     );
                   })}
                 </div>
-                <p className="text-xs text-gray-500">Toca una talla para quitarla de la imagen. No cambia tu inventario.</p>
+                <p className="text-xs text-gray-500">Toca una talla para quitarla de la imagen. No cambia tu inventario.{drawn.length < sizes.length ? " Con más de 6 salen por rango, y si falta una en medio, el rango se parte." : ""}</p>
               </>
             )}
             {stock.total <= 0 && <p className="text-[13px] text-amber-900 bg-amber-50 rounded-lg px-3 py-2">No hay existencia{stock.color ? ` en ${stock.color}` : ""} según el inventario.</p>}
@@ -327,10 +342,24 @@ export default function StudioPage() {
             <span className="min-w-0 break-words">Mostrar {handle} arriba</span>
           </label>
         )}
-        <label className="flex items-center gap-2.5 min-h-[44px] text-sm">
-          <input type="checkbox" checked={whatsapp} onChange={(e) => setWhatsapp(e.target.checked)} className="w-[18px] h-[18px] accent-emerald-700" />
-          Agregar “Pídelo por WhatsApp” dentro de la imagen
-        </label>
+        <div className="space-y-2">
+          <p className="text-sm font-semibold">Cómo te compran</p>
+          <div role="radiogroup" aria-label="Cómo te compran" className="flex flex-wrap gap-2">
+            {CTAS.map((o) => (
+              <button key={o.id} type="button" role="radio" aria-checked={cta === o.id} onClick={() => setCta(o.id)}
+                className={`min-h-[44px] lg:min-h-[36px] px-3 rounded-full border text-[13px] font-semibold ${cta === o.id ? "border-emerald-600 bg-emerald-50 text-emerald-800" : "border-gray-200 text-gray-700 hover:bg-gray-50"}`}>{o.label}</button>
+            ))}
+          </div>
+          {cta === "phone" && (
+            <input value={phone} type="tel" inputMode="tel" maxLength={20} aria-label="Número de WhatsApp" placeholder="55 1234 5678"
+              onChange={(e) => { setPhone(e.target.value); try { localStorage.setItem(PHONE_KEY, e.target.value); } catch { /* sin almacenamiento */ } }}
+              className="block w-full max-w-[200px] min-h-[44px] border border-gray-200 rounded-lg px-3 text-base lg:text-sm" />
+          )}
+          <p className="text-xs text-gray-500">
+            {cta === "reply" ? "Su respuesta te llega como mensaje directo en Instagram o Messenger."
+              : cta === "phone" ? "Sale escrito en la imagen; no se puede tocar." : "La imagen no dirá cómo comprar."}
+          </p>
+        </div>
       </fieldset>
     </section>
   );

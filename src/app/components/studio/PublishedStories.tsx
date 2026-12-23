@@ -5,7 +5,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { RefreshButton } from "../RefreshButton";
 import { PublishDialog, type Destination } from "./PublishDialog";
 import { usePublishedStories } from "../../store/PublishedStoriesContext";
-import { templateLabel } from "./templates";
+import { hasSizes, templateLabel } from "./templates";
 import { isLive, stateOf, type NetState } from "./storyState";
 import { getStoryPost, type PublishedNetwork, type PublishedRange, type PublishedStory, type StoryNetwork } from "../../../api/studio.api";
 
@@ -49,7 +49,7 @@ function netText(n: PublishedNetwork, now: number) {
 /** La imagen no se actualiza: avisa si trae precio o tallas de ese día */
 function oldImage(s: PublishedStory) {
   const price = s.price !== null ? `el precio de ese día (${money(s.price)})` : null;
-  const sizes = s.template === "nuevo" || s.template === "ultimas" ? "las tallas que había" : null;
+  const sizes = hasSizes(s.template) ? "las tallas que había" : null;
   const what = [price, sizes].filter(Boolean).join(" y ");
   return what ? `La imagen lleva impreso ${what}. Si cambió algo, usa "Editar antes".` : undefined;
 }
