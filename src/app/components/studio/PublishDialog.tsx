@@ -99,7 +99,8 @@ export function PublishDialog({ open, onClose: onClosed, image, networks, destin
 
   return (
     <Dialog open={open} onOpenChange={(o) => { if (!o && !busy) onClose(); }}>
-      <DialogContent className="sm:max-w-lg max-h-[90vh] overflow-y-auto">
+      {/* En celular sube desde abajo; en escritorio, al centro */}
+      <DialogContent className="sm:max-w-lg max-h-[90vh] overflow-y-auto max-lg:top-auto max-lg:bottom-0 max-lg:left-0 max-lg:!max-w-none max-lg:translate-x-0 max-lg:translate-y-0 max-lg:rounded-b-none max-lg:rounded-t-2xl max-lg:border-0 max-lg:duration-300 max-lg:pb-[max(1.5rem,env(safe-area-inset-bottom))] max-lg:data-[state=open]:slide-in-from-bottom max-lg:data-[state=closed]:slide-out-to-bottom max-lg:data-[state=open]:zoom-in-100 max-lg:data-[state=closed]:zoom-out-100 max-lg:data-[state=open]:fade-in-100 max-lg:data-[state=closed]:fade-out-100">
         <DialogHeader>
           <DialogTitle>{allDone ? "Tu historia ya salió" : started && !busy && !slow ? "Así quedó tu historia" : started ? "Publicando tu historia" : "¿Publicar esta historia?"}</DialogTitle>
           <DialogDescription>

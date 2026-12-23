@@ -16,7 +16,7 @@ import { PublishDialog, type Destination } from "../components/studio/PublishDia
 import { PublishedStories } from "../components/studio/PublishedStories";
 import { MobileEditor } from "../components/studio/MobileEditor";
 import { PhotoStrip } from "../components/studio/PhotoStrip";
-import { StoryPreview, StoryThumb, ZoomBar, useDesktop } from "../components/studio/StoryPreview";
+import { MoveBar, StoryPreview, StoryThumb, ZoomBar, useDesktop, type Piece } from "../components/studio/StoryPreview";
 import { TemplateCarousel } from "../components/studio/TemplateCarousel";
 import { START_VIEW, drawStory, loadPhoto, toJpg, type PhotoView, type Placement, type StoryContent, type StoryStyle } from "../components/studio/storyImage";
 import { NEW_TAGS, asTemplate, templateLabel, pairs, shortSizes, stockLabel, stockOfPhoto, totalStock, type StoryTemplate } from "../components/studio/templates";
@@ -98,8 +98,10 @@ export default function StudioPage() {
   const [style, setStyle] = useState<StoryStyle>(savedStyle);
   const [wanted, setWanted] = useState<Record<StoryNetwork, boolean>>({ ig: true, fb: true });
   const [view, setView] = useState<PhotoView>(START_VIEW);
-  const [blurry, setBlurry] = useState(false);
-  const onPlaced = useCallback((p: Placement | null) => setBlurry(!!p?.blurry), []);
+  const [piece, setPiece] = useState<Piece>("photo");
+  const [placed, setPlaced] = useState<Placement | null>(null);
+  // Se redibuja seguido: si nada cambió de lugar, no hay que volver a pintar la página
+  const onPlaced = useCallback((p: Placement) => setPlaced((old) => (JSON.stringify(old) === JSON.stringify(p) ? old : p)), []);
   const [picks, setPicks] = useState(0); // cierra la lista del editor aunque se escoja el mismo
   const [picking, setPicking] = useState(false); // escritorio: buscando otro producto
   const desktop = useDesktop();
@@ -126,7 +128,9 @@ export default function StudioPage() {
 
   // ── Foto y dibujo ──
   useEffect(() => {
-    setImg(null); setImgError(null); setView(START_VIEW);
+    setImg(null); setImgError(null); setPiece("photo");
+    // Otra foto del mismo producto: la tarjeta y el @ se quedan donde los puso
+    setView((v) => ({ ...v, zoom: 1, dx: 0, dy: 0 }));
     if (!photo) return;
     let current = true;
     loadPhoto(photo).then((b) => { if (current) setImg(b); }, (e) => { if (current) setImgError(e.message); });
@@ -178,6 +182,7 @@ export default function StudioPage() {
     setPicking(false); setEditError(false); setPicks((n) => n + 1);
     if (open && !desktop && !editing) openEditor();
     if (p.id === product?.id) return; // el mismo: se queda como estaba
+    setView(START_VIEW);
     setProduct(p); setTitle(p.name);
     const n = storePrice(p);
     setPriceText(n > 0 ? String(n) : "");
@@ -253,10 +258,11 @@ export default function StudioPage() {
   );
   const photos = useMemo(() => (product ? productPhotos(product) : []), [product]);
   const photoStrip = product && <PhotoStrip photos={photos} selected={photo} onPick={setPhoto} />;
-  const zoomBar = <ZoomBar view={view} onView={setView} blurry={blurry} disabled={!img} />;
+  const zoomBar = <ZoomBar view={view} onView={setView} placed={placed} disabled={!img} />;
+  const moveBar = <MoveBar view={view} onView={setView} placed={placed} piece={piece} onPiece={setPiece} style={style} disabled={!img} />;
   const preview = (
     <>
-      <StoryPreview img={img} content={content} view={view} onView={setView} onPlaced={onPlaced} label={`Historia de ${title}`} />
+      <StoryPreview img={img} content={content} view={view} onView={setView} placed={placed} onPlaced={onPlaced} piece={piece} onPiece={setPiece} label={`Historia de ${title}`} />
       {photo && !img && !imgError && <Loader2 className="absolute top-1/3 left-1/2 -translate-x-1/2 w-7 h-7 animate-spin text-gray-500" />}
     </>
   );
@@ -430,7 +436,8 @@ export default function StudioPage() {
             </div>
             {zoomBar}
             </div>
-            {img && <p className="text-center text-xs text-gray-500">Arrastra la foto para moverla.</p>}
+            {moveBar}
+            <p className="text-center text-xs text-gray-500">También puedes arrastrar la foto, {style === "card" ? "la tarjeta" : "el panel"} y el @ directo en la imagen.</p>
           </>
         )}
       </div>
@@ -494,7 +501,7 @@ export default function StudioPage() {
       {createSeen && <div className={tab === "crear" ? "" : "hidden"}>{desktop ? card : mobileStart}</div>}
 
       {editing && (
-        <MobileEditor productName={product!.name} productKey={String(picks)} templateName={templateLabel(template)}
+        <MobileEditor productName={product!.name} closeKey={`${picks}-${!!toPublish}`} templateName={templateLabel(template)}
           styleName={STYLES.find((x) => x.id === style)!.label} onStyle={() => pickStyle(nextStyle.id)}
           onClose={() => setParams({}, { replace: true })} notice={imgError}
           preview={preview} carousel={carousel("circles")}
@@ -503,7 +510,7 @@ export default function StudioPage() {
             photos: photoStrip,
             text: <>{textField}{tagField}{priceField}{closingFields}</>,
             sizes: sizesField || undefined,
-            zoom: <>{zoomBar}<p className="text-center text-[13px] text-gray-500">También puedes pellizcar con dos dedos, y mover la foto con uno.</p></>,
+            adjust: <>{zoomBar}{moveBar}<p className="text-center text-[13px] text-gray-500">También puedes arrastrar la foto, {style === "card" ? "la tarjeta" : "el panel"} y el @ con el dedo, y pellizcar para acercar la foto.</p></>,
             publish: <>{destinations}{missing && <p className="text-sm text-gray-600">{missing}</p>}{publishButton("w-full min-h-[48px] text-[15px]")}</>,
           }} />
       )}
