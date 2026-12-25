@@ -121,6 +121,64 @@ function colorToSlug(name: string) {
   return name.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, "-");
 }
 
+// ─── Listos para entrega ──────────────────────────────────────────────────────
+// Parte del stock que la tienda ya tiene. Tocar una talla la deja en 1; con + y − se ajusta.
+function ReadyBySize({ sizes, stockOf, readyOf, onChange, disabled }: {
+  sizes: string[];
+  stockOf: (size: string) => number;
+  readyOf: (size: string) => number;
+  onChange: (values: Record<string, number>) => void;
+  disabled?: boolean;
+}) {
+  const withStock = sizes.filter((size) => stockOf(size) > 0);
+  const total = withStock.reduce((sum, size) => sum + readyOf(size), 0);
+  const setAll = (of: (size: string) => number) => onChange(Object.fromEntries(withStock.map((size) => [size, of(size)])));
+  const step = "w-9 h-9 text-lg leading-none text-emerald-800 hover:bg-emerald-100 disabled:opacity-30 disabled:hover:bg-transparent";
+
+  return (
+    <div role="group" aria-label="Listos para entrega" className="border-t border-gray-100 pt-3 mb-4">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <span className="text-sm font-medium text-gray-700">Listos para entrega</span>
+        {total > 0 && <span className="text-xs font-medium text-emerald-700">{total} {total === 1 ? "listo" : "listos"}</span>}
+        {withStock.length > 0 && (
+          <span className="ml-auto flex gap-3">
+            <button type="button" disabled={disabled} onClick={() => setAll(stockOf)} className="text-xs text-blue-600 hover:text-blue-700">Todo el stock</button>
+            {total > 0 && (
+              <button type="button" disabled={disabled} onClick={() => setAll(() => 0)} className="text-xs text-gray-500 hover:text-gray-700">Ninguno</button>
+            )}
+          </span>
+        )}
+      </div>
+      <p className="text-xs text-gray-500 mt-1 mb-2">
+        {withStock.length > 0
+          ? "Toca las tallas que ya tienes contigo."
+          : "Este color no tiene stock. Ponlo arriba, en Stock, para marcar tallas listas."}
+      </p>
+      <div className="flex flex-wrap gap-2">
+        {withStock.map((size) => {
+          const ready = readyOf(size);
+          const max = stockOf(size);
+          return ready === 0 ? (
+            <button key={size} type="button" disabled={disabled} onClick={() => onChange({ [size]: 1 })}
+              aria-label={`Marcar talla ${size} como lista`}
+              className="h-10 min-w-12 px-3 rounded-lg border border-gray-300 bg-white text-sm text-gray-700 hover:border-emerald-500">
+              {size}
+            </button>
+          ) : (
+            <div key={size} role="group" aria-label={`Talla ${size}`} className="flex items-center h-10 rounded-lg border border-emerald-500 bg-emerald-50 text-emerald-900 overflow-hidden">
+              <button type="button" disabled={disabled} onClick={() => onChange({ [size]: ready - 1 })} aria-label={`Quitar un listo de la talla ${size}`} className={step}>−</button>
+              <span className="px-1 text-center text-sm">
+                <strong className="font-semibold">{size}</strong> · {ready} <span className="text-xs text-emerald-700">de {max}</span>
+              </span>
+              <button type="button" disabled={disabled || ready >= max} onClick={() => onChange({ [size]: ready + 1 })} aria-label={`Agregar un listo a la talla ${size}`} className={step}>+</button>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 // ─── Componente ───────────────────────────────────────────────────────────────
 
 export function VariantEditor({
@@ -646,39 +704,17 @@ const handleColorUploadRef = (repId: string, ref: () => Promise<ProductImage[] |
                               ))}
                             </div>
                           )}
-
-                          {/* Listos para entrega: parte del stock que ya tiene la tienda */}
-                          <div className="border-t border-gray-100 pt-3 space-y-2">
-                            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                              <span className="text-xs font-medium text-gray-700">Listos para entrega</span>
-                              <button type="button" disabled={disabled} className="text-xs text-blue-600 hover:text-blue-700 ml-auto"
-                                onClick={() => setReadyPerSize(card.tempId, Object.fromEntries(card.selectedSizes.map((s) => [s, stockOf(card, s)])))}>
-                                Todo el stock
-                              </button>
-                              <button type="button" disabled={disabled} className="text-xs text-gray-500 hover:text-gray-700"
-                                onClick={() => setReadyPerSize(card.tempId, Object.fromEntries(card.selectedSizes.map((s) => [s, 0])))}>
-                                Ninguno
-                              </button>
-                            </div>
-                            <p className="text-xs text-gray-500">Los pares que ya tienes contigo. No pueden pasar del stock de la talla.</p>
-                            <div className="grid grid-cols-4 gap-2">
-                              {card.selectedSizes.map((size) => {
-                                const max = stockOf(card, size);
-                                return (
-                                  <div key={size} className="flex flex-col gap-1">
-                                    <span className="text-xs text-gray-500 text-center">{size} <span className="text-gray-400">/ {max}</span></span>
-                                    <Input type="number" min="0" max={max} value={readyOf(card, size)}
-                                      aria-label={`Listos para entrega talla ${size}`}
-                                      onChange={(e) => setReadyPerSize(card.tempId, { [size]: Math.min(max, Math.max(0, parseInt(e.target.value) || 0)) })}
-                                      className="h-8 text-sm text-center" disabled={disabled || max === 0} />
-                                  </div>
-                                );
-                              })}
-                            </div>
-                          </div>
                         </div>
                       )}
                     </div>
+
+                    <ReadyBySize
+                      sizes={card.selectedSizes}
+                      stockOf={(size) => stockOf(card, size)}
+                      readyOf={(size) => readyOf(card, size)}
+                      onChange={(values) => setReadyPerSize(card.tempId, values)}
+                      disabled={disabled}
+                    />
 
                     {/* ── Fotos del color — integradas en la misma card ── */}
                     <div className="border-t border-gray-100 pt-4">

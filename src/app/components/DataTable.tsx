@@ -263,7 +263,7 @@ export function DataTable({ products, onClearFilters, selectedIds, onSelectionCh
                             src={primaryImage.url}
                             alt={primaryImage.alt || product.name}
                             loading="lazy"
-                            className="w-10 h-10 rounded object-cover"
+                            className="w-10 h-10 shrink-0 rounded object-cover"
                           />
                         ) : (
                           <div className="w-10 h-10 rounded bg-gray-100 flex items-center justify-center">
@@ -374,7 +374,7 @@ export function DataTable({ products, onClearFilters, selectedIds, onSelectionCh
                       src={primaryImage.url}
                       alt={primaryImage.alt || product.name}
                       loading="lazy"
-                            className="w-16 h-16 rounded object-cover"
+                            className="w-16 h-16 shrink-0 rounded object-cover"
                     />
                   ) : (
                     <div className="w-16 h-16 rounded bg-gray-100 flex items-center justify-center">
