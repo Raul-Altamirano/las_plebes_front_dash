@@ -1,4 +1,4 @@
-import { type Product } from '../types/product';
+import type { Product, ProductImage } from '../types/product';
 
 /**
  * Calcula si un producto está agotado (stock = 0) de forma derivada
@@ -19,19 +19,29 @@ export function isOutOfStockDerived(product: Product): boolean {
   return totalStock <= 0;
 }
 
+const num = (n?: number | null) => Math.max(0, Number(n) || 0);
+
 /**
- * Obtiene el stock total de un producto (simple o con variantes)
+ * Stock total: la suma de las tallas y colores. El stock general solo cuenta sin variantes.
  */
 export function getTotalStock(product: Product): number {
-  if (!product.hasVariants) {
-    return product.stock;
-  }
+  return product.variants?.length
+    ? product.variants.reduce((sum, v) => sum + num(v.stock), 0)
+    : num(product.stock);
+}
 
-  if (!product.variants || product.variants.length === 0) {
-    return 0;
-  }
+/** Pares que la tienda ya tiene para entregar (parte del stock) */
+export function getReadyStock(product: Product): number {
+  return product.variants?.length
+    ? product.variants.reduce((sum, v) => sum + Math.min(num(v.readyStock), num(v.stock)), 0)
+    : Math.min(num(product.readyStock), num(product.stock));
+}
 
-  return product.variants.reduce((sum, variant) => sum + (variant.stock || 0), 0);
+/** Foto para listas: la general o, si no hay, la principal del primer color con fotos */
+export function getCoverImage(product: Product): ProductImage | undefined {
+  const sets = [product.images, ...(product.colorGroups ?? []).map((g) => g.images)];
+  const images = sets.find((list) => list?.length);
+  return images?.find((img) => img.isPrimary) ?? images?.[0];
 }
 
 /**

@@ -49,6 +49,8 @@ interface ColorCard {
   stockMode:     "uniform" | "per-size";
   uniformStock:  number;
   stockPerSize:  Record<string, number>;
+  /** Listos para entrega por talla. Al usarse se recorta al stock de la talla. */
+  readyPerSize:  Record<string, number>;
   price?:        number;
   /** Precio y costo propios de cada talla (solo si eran distintos a los del producto) */
   pricePerSize?: Record<string, number>;
@@ -94,6 +96,10 @@ function buildVariantSkuFromColor(parentSku: string, size: string, colorNumber: 
   return `${base}-${sizeCode}-${colNum}`;
 }
 
+const stockOf = (card: ColorCard, size: string) =>
+  card.stockMode === "uniform" ? card.uniformStock : (card.stockPerSize[size] ?? 0);
+const readyOf = (card: ColorCard, size: string) => Math.min(card.readyPerSize[size] ?? 0, stockOf(card, size));
+
 function cardToVariants(card: ColorCard, productSku: string, codes: Record<string, string> = {}): ProductVariant[] {
   return card.selectedSizes.map((size) => ({
     id:        `${card.tempId}-${size}`,
@@ -102,7 +108,8 @@ function cardToVariants(card: ColorCard, productSku: string, codes: Record<strin
     colorId:   card.colorId,
     color:     card.colorName,
     colorHex:  card.colorHex,
-    stock:     card.stockMode === "uniform" ? card.uniformStock : (card.stockPerSize[size] ?? 0),
+    stock:     stockOf(card, size),
+    readyStock: readyOf(card, size),
     price:     card.pricePerSize?.[size] ?? card.price,
     cost:      card.costPerSize?.[size],
     images:    card.images,
@@ -207,6 +214,7 @@ export function VariantEditor({
           stockMode:     "per-size",
           uniformStock:  0,
           stockPerSize:  {},
+          readyPerSize:  {},
           images:        group?.images ?? [],
           showStock:     false,
         });
@@ -215,6 +223,7 @@ export function VariantEditor({
       if (v.size && !card.selectedSizes.includes(v.size)) {
         card.selectedSizes.push(v.size);
         card.stockPerSize[v.size] = v.stock ?? 0;
+        card.readyPerSize[v.size] = v.readyStock ?? 0;
         // Conservar precio/costo propios de la talla (si eran distintos a los del producto)
         if (v.price != null && v.price > 0 && v.price !== productPrice) {
           card.pricePerSize = { ...(card.pricePerSize ?? {}), [v.size]: v.price };
@@ -256,9 +265,10 @@ export function VariantEditor({
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [colorCards, hasVariants, productSku, initialized, sizeCodesKey]);
 
-  const totalStock = colorCards.flatMap((c) =>
-    c.selectedSizes.map((s) => c.stockMode === "uniform" ? c.uniformStock : (c.stockPerSize[s] ?? 0))
-  ).reduce((a, b) => a + b, 0);
+  const sum = (cards: ColorCard[], of: (card: ColorCard, size: string) => number) =>
+    cards.reduce((t, c) => t + c.selectedSizes.reduce((s, size) => s + of(c, size), 0), 0);
+  const totalStock = sum(colorCards, stockOf);
+  const totalReady = sum(colorCards, readyOf);
 
   // ── Agregar color card ─────────────────────────────────────────────────────
   const addColorCard = (colorId: string) => {
@@ -275,6 +285,7 @@ export function VariantEditor({
       stockMode:     "uniform",
       uniformStock:  0,
       stockPerSize:  {},
+      readyPerSize:  {},
       images:        [],
       showStock:     false,
     };
@@ -355,6 +366,10 @@ export function VariantEditor({
     }));
   };
 
+  const setReadyPerSize = (tempId: string, values: Record<string, number>) => {
+    setColorCards((prev) => prev.map((c) => c.tempId === tempId ? { ...c, readyPerSize: { ...c.readyPerSize, ...values } } : c));
+  };
+
   const toggleStockSection = (tempId: string) => {
     setColorCards((prev) => prev.map((c) => c.tempId === tempId ? { ...c, showStock: !c.showStock } : c));
   };
@@ -399,7 +414,7 @@ const handleColorUploadRef = (repId: string, ref: () => Promise<ProductImage[] |
           <Label htmlFor="has-variants" className="cursor-pointer">Este producto tiene variantes</Label>
           {hasVariants && (
             <p className="text-sm text-gray-500">
-              Stock total: {totalStock} uds · {colorCards.length} color(es) · {colorCards.reduce((s, c) => s + c.selectedSizes.length, 0)} combinaciones
+              Stock total: {totalStock} uds{totalReady > 0 && ` · ${totalReady} listos para entrega`} · {colorCards.length} color(es) · {colorCards.reduce((s, c) => s + c.selectedSizes.length, 0)} combinaciones
             </p>
           )}
         </div>
@@ -590,7 +605,7 @@ const handleColorUploadRef = (repId: string, ref: () => Promise<ProductImage[] |
                         Stock
                         {card.showStock ? <ChevronUp className="w-4 h-4 text-gray-400" /> : <ChevronDown className="w-4 h-4 text-gray-400" />}
                         <span className="text-xs text-gray-400 font-normal ml-auto">
-                          Total: {card.selectedSizes.reduce((s, size) => s + (card.stockMode === "uniform" ? card.uniformStock : (card.stockPerSize[size] ?? 0)), 0)} uds
+                          Total: {sum([card], stockOf)} uds{sum([card], readyOf) > 0 && ` · ${sum([card], readyOf)} listos`}
                         </span>
                       </button>
 
@@ -631,6 +646,36 @@ const handleColorUploadRef = (repId: string, ref: () => Promise<ProductImage[] |
                               ))}
                             </div>
                           )}
+
+                          {/* Listos para entrega: parte del stock que ya tiene la tienda */}
+                          <div className="border-t border-gray-100 pt-3 space-y-2">
+                            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                              <span className="text-xs font-medium text-gray-700">Listos para entrega</span>
+                              <button type="button" disabled={disabled} className="text-xs text-blue-600 hover:text-blue-700 ml-auto"
+                                onClick={() => setReadyPerSize(card.tempId, Object.fromEntries(card.selectedSizes.map((s) => [s, stockOf(card, s)])))}>
+                                Todo el stock
+                              </button>
+                              <button type="button" disabled={disabled} className="text-xs text-gray-500 hover:text-gray-700"
+                                onClick={() => setReadyPerSize(card.tempId, Object.fromEntries(card.selectedSizes.map((s) => [s, 0])))}>
+                                Ninguno
+                              </button>
+                            </div>
+                            <p className="text-xs text-gray-500">Los pares que ya tienes contigo. No pueden pasar del stock de la talla.</p>
+                            <div className="grid grid-cols-4 gap-2">
+                              {card.selectedSizes.map((size) => {
+                                const max = stockOf(card, size);
+                                return (
+                                  <div key={size} className="flex flex-col gap-1">
+                                    <span className="text-xs text-gray-500 text-center">{size} <span className="text-gray-400">/ {max}</span></span>
+                                    <Input type="number" min="0" max={max} value={readyOf(card, size)}
+                                      aria-label={`Listos para entrega talla ${size}`}
+                                      onChange={(e) => setReadyPerSize(card.tempId, { [size]: Math.min(max, Math.max(0, parseInt(e.target.value) || 0)) })}
+                                      className="h-8 text-sm text-center" disabled={disabled || max === 0} />
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
                         </div>
                       )}
                     </div>

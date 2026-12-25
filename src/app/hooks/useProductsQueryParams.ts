@@ -9,7 +9,8 @@ const DEFAULT_QUERY_STATE: ProductQueryState = {
   page: 1,
   pageSize: 10,
   includeArchived: false,
-  showOutOfStock: false
+  showOutOfStock: false,
+  showReady: false
 };
 
 /**
@@ -27,7 +28,8 @@ export function useProductsQueryParams() {
     page: parseInt(searchParams.get('page') || '1', 10) || DEFAULT_QUERY_STATE.page,
     pageSize: parseInt(searchParams.get('pageSize') || '10', 10) || DEFAULT_QUERY_STATE.pageSize,
     includeArchived: searchParams.get('includeArchived') === 'true' || DEFAULT_QUERY_STATE.includeArchived,
-    showOutOfStock: searchParams.get('showOutOfStock') === 'true' || DEFAULT_QUERY_STATE.showOutOfStock
+    showOutOfStock: searchParams.get('showOutOfStock') === 'true' || DEFAULT_QUERY_STATE.showOutOfStock,
+    showReady: searchParams.get('showReady') === 'true'
   };
 
   // Update query params in URL
@@ -92,6 +94,10 @@ export function useProductsQueryParams() {
     updateQueryParams({ showOutOfStock, page: 1 }); // Reset to page 1 on show out of stock change
   };
 
+  const setShowReady = (showReady: boolean) => {
+    updateQueryParams({ showReady, page: 1 });
+  };
+
   return {
     queryState,
     setSearch,
@@ -103,6 +109,7 @@ export function useProductsQueryParams() {
     resetFilters,
     updateQueryParams,
     setIncludeArchived,
-    setShowOutOfStock
+    setShowOutOfStock,
+    setShowReady
   };
 }
