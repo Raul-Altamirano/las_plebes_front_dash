@@ -1,7 +1,7 @@
 // La historia en vivo. Se arrastran la foto, la tarjeta y el @; la foto se acerca pellizcando. Lo mismo se publica.
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, RotateCcw, ZoomIn, ZoomOut } from "lucide-react";
-import { MAX_ZOOM, START_VIEW, STORY_H, STORY_W, drawStory, type PhotoView, type Placement, type Rect, type StoryContent, type StoryStyle } from "./storyImage";
+import { APP_LINE, MAX_ZOOM, START_VIEW, STORY_H, STORY_W, drawStory, type PhotoView, type Placement, type Rect, type StoryContent, type StoryStyle } from "./storyImage";
 
 /** Lo que se puede mover */
 export type Piece = "photo" | "card" | "handle";
@@ -85,6 +85,11 @@ export function StoryPreview({ img, content, view, onView, placed, onPlaced, pie
         className={`block w-full h-full touch-none select-none focus-visible:outline-2 focus-visible:outline-emerald-600 ${img ? "cursor-grab active:cursor-grabbing" : ""}`} />
       {/* Marca de lo elegido: solo en pantalla, no sale en la imagen */}
       {mark && <span aria-hidden className={`absolute pointer-events-none border-2 border-emerald-400 ${piece === "handle" ? "rounded-full" : content.style === "card" ? "rounded-2xl" : ""}`} style={pct(mark)} />}
+      {mark && piece === "card" && content.style === "card" && mark.y + mark.h > APP_LINE + 1 && (
+        <span aria-hidden className="absolute inset-x-0 pointer-events-none border-t-2 border-dashed border-amber-400" style={{ top: `${(APP_LINE / STORY_H) * 100}%` }}>
+          <span className="absolute right-1 -top-[18px] rounded bg-amber-400 px-1 text-[10px] leading-4 font-semibold text-amber-950">La app puede tapar esto</span>
+        </span>
+      )}
     </>
   );
 }

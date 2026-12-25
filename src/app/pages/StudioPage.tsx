@@ -64,6 +64,12 @@ const saved = <T extends string>(key: string, options: readonly T[], or: T): T =
 };
 const save = (key: string, v: string) => { try { localStorage.setItem(key, v); } catch { /* sin almacenamiento: solo dura esta visita */ } };
 
+// Dónde quedó la tarjeta o el panel la última vez: la siguiente historia empieza igual
+const placeKey = (s: StoryStyle) => `estudio.posicion.${s}`;
+const startView = (s: StoryStyle): PhotoView => {
+  try { return { ...START_VIEW, card: Number(localStorage.getItem(placeKey(s))) || 0 }; } catch { return START_VIEW; }
+};
+
 /** Con lo que se dibujan las plantillas antes de elegir producto */
 const SAMPLE = { title: "Tu producto", price: "$1,299", sizes: ["23", "24", "25"] };
 const TAG_OF: Record<string, StoryContent["tag"]> = { ultimas: { text: "Últimas piezas", tone: "last" } };
@@ -115,7 +121,7 @@ export default function StudioPage() {
   const [cardColor, setCardColor] = useState<CardColor>(() => saved<CardColor>(COLOR_KEY, [...CARD_COLORS.map((c) => c.id), "bota"], "negro"));
   const [finish, setFinish] = useState<Finish>(() => saved(FINISH_KEY, FINISHES.map((f) => f.id), "solid"));
   const [wanted, setWanted] = useState<Record<StoryNetwork, boolean>>({ ig: true, fb: true });
-  const [view, setView] = useState<PhotoView>(START_VIEW);
+  const [view, setView] = useState<PhotoView>(() => startView(savedStyle()));
   const [piece, setPiece] = useState<Piece>("photo");
   const [placed, setPlaced] = useState<Placement | null>(null);
   // Se redibuja seguido: si nada cambió de lugar, no hay que volver a pintar la página
@@ -236,7 +242,7 @@ export default function StudioPage() {
     setPicking(false); setEditError(false); setPicks((n) => n + 1);
     if (open && !desktop && !editing) openEditor();
     if (p.id === product?.id) return; // el mismo: se queda como estaba
-    setView(START_VIEW);
+    setView(startView(style));
     setProduct(p); setTitle(p.name);
     const n = storePrice(p);
     setPriceText(n > 0 ? String(n) : "");
@@ -245,7 +251,7 @@ export default function StudioPage() {
 
   // Ya se mandó a publicar: se suelta el borrador y se regresa a elegir producto
   const clearDraft = () => {
-    setToPublish(null); setProduct(null); setPhoto(null); setView(START_VIEW); setTitle(""); setPriceText(""); setBar(null); setPicking(false);
+    setToPublish(null); setProduct(null); setPhoto(null); setView(startView(style)); setTitle(""); setPriceText(""); setBar(null); setPicking(false);
     setRound((n) => n + 1);
     if (!desktop) setParams({}, { replace: true });
     requestAnimationFrame(() => top.current?.scrollIntoView({ block: "start" }));
@@ -258,6 +264,7 @@ export default function StudioPage() {
   const pickStyle = (id: StoryStyle) => {
     setStyle(id);
     save(STYLE_KEY, id);
+    if (id !== style) setView((v) => ({ ...v, card: startView(id).card }));
   };
 
   // "Editar antes" desde Publicadas: abre Crear con esa plantilla y producto, con su precio y existencia de hoy
@@ -327,11 +334,15 @@ export default function StudioPage() {
   );
   const photos = useMemo(() => (product ? productPhotos(product) : []), [product]);
   const photoStrip = product && <PhotoStrip photos={photos} selected={photo} onPick={setPhoto} />;
-  const zoomBar = <ZoomBar view={view} onView={setView} placed={placed} disabled={!img} />;
-  const moveBar = <MoveBar view={view} onView={setView} placed={placed} piece={piece} onPiece={setPiece} style={style} disabled={!img} />;
+  const moveView = (v: PhotoView) => {
+    if (v.card !== view.card) save(placeKey(style), String(Math.round(v.card)));
+    setView(v);
+  };
+  const zoomBar = <ZoomBar view={view} onView={moveView} placed={placed} disabled={!img} />;
+  const moveBar = <MoveBar view={view} onView={moveView} placed={placed} piece={piece} onPiece={setPiece} style={style} disabled={!img} />;
   const preview = (
     <>
-      <StoryPreview img={img} content={content} view={view} onView={setView} placed={placed} onPlaced={onPlaced} piece={piece} onPiece={setPiece} marked={desktop || bar === "move"} label={`Historia de ${title}`} />
+      <StoryPreview img={img} content={content} view={view} onView={moveView} placed={placed} onPlaced={onPlaced} piece={piece} onPiece={setPiece} marked={desktop || bar === "move"} label={`Historia de ${title}`} />
       {photo && !img && !imgError && <Loader2 className="absolute top-1/3 left-1/2 -translate-x-1/2 w-7 h-7 animate-spin text-gray-500" />}
     </>
   );
@@ -583,7 +594,7 @@ export default function StudioPage() {
           onClose={() => { setBar(null); setParams({}, { replace: true }); }} notice={imgError}
           preview={preview} carousel={carousel("circles")} bar={bar} onBar={setBar}
           bars={{ color: <MobileColorBar {...colorProps} style={style} onStyle={pickStyle} onDone={() => setBar(null)} />,
-            move: <MobileMoveBar view={view} onView={setView} placed={placed} piece={piece} onPiece={setPiece} style={style} disabled={!img} onDone={() => setBar(null)} /> }}
+            move: <MobileMoveBar view={view} onView={moveView} placed={placed} piece={piece} onPiece={setPiece} style={style} disabled={!img} onDone={() => setBar(null)} /> }}
           sheets={{
             product: productList(false, "max-h-[40dvh]"),
             photos: photoStrip,

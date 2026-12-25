@@ -11,6 +11,10 @@ const FONT = '"Helvetica Neue", Helvetica, Arial, sans-serif';
 const MARGIN = 84;
 const TOP = 250;
 const BOTTOM = 1670;
+/** La tarjeta puede bajar hasta dejar abajo el mismo margen que a los lados */
+const CARD_DOWN = STORY_H - 44 - BOTTOM;
+/** Más abajo de aquí, en algunos teléfonos la tapa la barra de responder */
+export const APP_LINE = BOTTOM + 70;
 const DARK = "20,16,14";
 
 /**
@@ -363,19 +367,21 @@ export function drawStory(canvas: HTMLCanvasElement, img: ImageBitmap | null, c:
   const tagTop = textTop - 28 - 64;
   const darkTop = Math.round((c.tag ? tagTop : textTop) - (c.style === "card" ? 52 : 24));
 
+  // La tarjeta o el panel, con todo su texto, sube o baja
+  const isCard = c.style === "card";
+  const card = clamp((c.view ?? START_VIEW).card, TOP - darkTop, isCard ? CARD_DOWN : 70);
+  const down = isCard ? Math.max(0, card) : 0; // al bajar la tarjeta, la foto crece con ella
+
   // 2. Foto: ocupa lo que dejan libre el @ y el texto
   const photoY = c.handle ? TOP + 84 : TOP;
   const view = c.view ?? START_VIEW;
   const finish = c.finish ?? "solid", hex = c.color ?? BLACK, solid = rgbOf(hex), bg = finish === "solid" ? solid : tintFor(solid), ink = inkFor(bg);
-  const photo = !img ? { zoom: 1, dx: 0, dy: 0, minZoom: 1, blurry: false } : drawPhoto(ctx, img, { y: photoY, h: (c.style === "card" ? darkTop - 20 : darkTop - 70) - photoY }, c.style === "card" ? darkTop : darkTop - 90, view, finish !== "solid");
+  const photo = !img ? { zoom: 1, dx: 0, dy: 0, minZoom: 1, blurry: false } : drawPhoto(ctx, img, { y: photoY, h: (isCard ? darkTop + down - 20 : darkTop - 70) - photoY }, isCard ? darkTop + down : darkTop - 90, view, finish !== "solid");
 
-  // La tarjeta o el panel, con todo su texto, sube o baja sin meterse donde la app pone lo suyo
-  const card = clamp(view.card, TOP - darkTop, 70);
   ctx.save();
   ctx.translate(0, card);
 
   // 3. Fondo de color para que el texto se lea sobre cualquier foto
-  const isCard = c.style === "card";
   const area: Rect = isCard ? { x: 44, y: darkTop, w: STORY_W - 88, h: BOTTOM - darkTop } : { x: 0, y: darkTop - 180, w: STORY_W, h: STORY_H - darkTop - card + 180 };
   const back = finish === "solid" ? null : backdrop(canvas, scale, { ...area, y: area.y + card }, finish === "glass");
   // En el panel, lo que importa para leer empieza donde acaba el difuminado y termina con el texto
@@ -403,7 +409,12 @@ export function drawStory(canvas: HTMLCanvasElement, img: ImageBitmap | null, c:
     ctx.fillRect(0, darkTop - 180, STORY_W, STORY_H - darkTop + 180 + Math.abs(card));
   }
 
-  // 4. Textos
+  // 4. Textos. En Transparente llevan sombra para leerse sobre la foto
+  const shadow = (on: boolean) => {
+    ctx.shadowColor = !on || finish !== "clear" ? "transparent" : ink.main === "#ffffff" ? "rgba(0,0,0,0.75)" : "rgba(255,250,240,0.8)";
+    ctx.shadowBlur = 16 * scale; ctx.shadowOffsetY = 2 * scale;
+  };
+  shadow(true);
   if (title) {
     ctx.font = `700 ${title.size}px ${FONT}`;
     ctx.fillStyle = ink.title;
@@ -411,11 +422,13 @@ export function drawStory(canvas: HTMLCanvasElement, img: ImageBitmap | null, c:
   }
   if (c.tag) {
     const [bg, fg] = TAG_COLOR[c.tag.tone];
+    shadow(false);
     ctx.font = `800 36px ${FONT}`;
     ctx.fillStyle = bg;
     ctx.beginPath(); ctx.roundRect(MARGIN, tagTop, ctx.measureText(c.tag.text).width + 48, 64, 14); ctx.fill();
     ctx.fillStyle = fg;
     ctx.fillText(c.tag.text, MARGIN + 24, tagTop + 45);
+    shadow(true);
   }
   if (c.note) {
     ctx.font = `500 38px ${FONT}`;
@@ -451,7 +464,7 @@ export function drawStory(canvas: HTMLCanvasElement, img: ImageBitmap | null, c:
     if (c.oldPrice) {
       const x = MARGIN + w + 30;
       ctx.font = `500 ${size * 0.48}px ${FONT}`;
-      ctx.fillStyle = ink.faint;
+      ctx.fillStyle = finish === "clear" ? ink.soft : ink.faint;
       ctx.fillText(c.oldPrice, x, priceY);
       ctx.fillRect(x - 6, priceY - size * 0.18, oldW + 12, 5);
     }
