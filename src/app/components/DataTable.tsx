@@ -22,6 +22,7 @@ import { useCategories } from '../store/CategoryContext';
 import { useAudit } from '../store/AuditContext';
 import { useToast } from '../store/ToastContext';
 import type { Product } from '../types/product';
+import { getCoverImage, getReadyStock, getTotalStock } from '../utils/stockHelpers';
 import { Badge } from './Badge';
 import { PriceWithDiscount } from './PriceWithDiscount';
 import { EmptyState } from './EmptyState';
@@ -61,6 +62,21 @@ function PublishedChips({ product, publishedOnMeta }: { product: Product; publis
           publishedOnMeta.has(product.id) ? 'En tu catálogo de Meta (Facebook e Instagram)' : 'No está en tu catálogo de Meta'
         )}
     </span>
+  );
+}
+
+/** Stock total y cuántos ya están listos para entrega */
+function StockCell({ product }: { product: Product }) {
+  const ready = getReadyStock(product);
+  return (
+    <>
+      {getTotalStock(product)}
+      {ready > 0 && (
+        <span className="ml-2 text-xs font-medium text-emerald-700" title="Ya los tienes para entregar">
+          {ready} {ready === 1 ? 'listo' : 'listos'}
+        </span>
+      )}
+    </>
   );
 }
 
@@ -224,7 +240,7 @@ export function DataTable({ products, onClearFilters, selectedIds, onSelectionCh
             </thead>
             <tbody className="divide-y divide-gray-200">
               {products.map((product) => {
-const primaryImage = (product.images ?? []).find(img => img.isPrimary) || (product.images ?? [])[0];
+            const primaryImage = getCoverImage(product);
                 const isSelected = selectedIds.includes(product.id);
                 
                 return (
@@ -246,6 +262,7 @@ const primaryImage = (product.images ?? []).find(img => img.isPrimary) || (produ
                           <img
                             src={primaryImage.url}
                             alt={primaryImage.alt || product.name}
+                            loading="lazy"
                             className="w-10 h-10 rounded object-cover"
                           />
                         ) : (
@@ -270,7 +287,7 @@ const primaryImage = (product.images ?? []).find(img => img.isPrimary) || (produ
                       <PriceWithDiscount product={product} />
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
-                      {product.stock}
+                      <StockCell product={product} />
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap">
                       <Badge status={product.status} />
@@ -336,7 +353,7 @@ const primaryImage = (product.images ?? []).find(img => img.isPrimary) || (produ
         {/* Mobile Cards */}
         <div className="md:hidden divide-y divide-gray-200">
           {products.map((product) => {
-const primaryImage = (product.images ?? []).find(img => img.isPrimary) || (product.images ?? [])[0];
+            const primaryImage = getCoverImage(product);
             const isSelected = selectedIds.includes(product.id);
             
             return (
@@ -356,7 +373,8 @@ const primaryImage = (product.images ?? []).find(img => img.isPrimary) || (produ
                     <img
                       src={primaryImage.url}
                       alt={primaryImage.alt || product.name}
-                      className="w-16 h-16 rounded object-cover"
+                      loading="lazy"
+                            className="w-16 h-16 rounded object-cover"
                     />
                   ) : (
                     <div className="w-16 h-16 rounded bg-gray-100 flex items-center justify-center">
@@ -380,7 +398,7 @@ const primaryImage = (product.images ?? []).find(img => img.isPrimary) || (produ
                     </div>
                     <div className="flex items-center justify-between mt-2">
                       <PriceWithDiscount product={product} />
-                      <span className="text-xs text-gray-600">Stock: {product.stock}</span>
+                      <span className="text-xs text-gray-600">Stock: <StockCell product={product} /></span>
                     </div>
                     {showPublished && (
                       <div className="mt-2">

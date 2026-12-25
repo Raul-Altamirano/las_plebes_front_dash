@@ -1,3 +1,4 @@
+import { getTotalStock } from '../utils/stockHelpers';
 import { useState } from 'react';
 import { Search, Package } from 'lucide-react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from './ui/dialog';
@@ -99,7 +100,7 @@ export function ProductSearchModal({ isOpen, onClose, onSelectProduct }: Product
                       </div>
                       <div className="text-right ml-4">
                         <div className="font-medium text-gray-900">${product.price.toFixed(2)}</div>
-                        <div className="text-sm text-gray-500">Stock: {product.stock}</div>
+                        <div className="text-sm text-gray-500">Stock: {getTotalStock(product)}</div>
                       </div>
                     </div>
                   </button>

@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import {  type Order } from '../types/order';
 import { type RMA } from '../types/rma';
 import { type Product } from '../types/product';
+import { getTotalStock } from '../utils/stockHelpers';
 import { subDays } from 'date-fns';
 
 export interface DashboardMetrics {
@@ -124,7 +125,7 @@ export function useDashboardMetrics(
 
     // Alertas
     const lowStockCount = (products ?? []).filter(p => 
-      p.status === 'ACTIVE' && p.stock <= lowStockThreshold
+      p.status === 'ACTIVE' && getTotalStock(p) <= lowStockThreshold
     ).length;
 
     const pendingOrdersCount = (orders ?? []).filter(o => 
