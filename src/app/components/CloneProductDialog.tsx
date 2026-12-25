@@ -1,5 +1,6 @@
 // Clonar un producto: el backend crea la copia (borrador, stock 0) con SKU nuevo
 // y, si se pide, copia las fotos en R2 para que el clon sea dueño de las suyas.
+import { getSkuPrefix } from "../../api/store";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import { Loader2 } from "lucide-react";
@@ -114,7 +115,7 @@ export function CloneProductDialog({ product, onClose }: CloneProductDialogProps
             <Input
               id="clone-sku"
               value={sku}
-              placeholder={skuLoading ? "Calculando…" : "LP-00001-01-01"}
+              placeholder={skuLoading ? "Calculando…" : `${getSkuPrefix()}-00001-01-01`}
               onChange={(e) => setSku(e.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, ""))}
               disabled={saving}
             />
@@ -122,7 +123,7 @@ export function CloneProductDialog({ product, onClose }: CloneProductDialogProps
               {skuLoading
                 ? "Calculando el siguiente SKU libre…"
                 : sku && !skuValid
-                  ? "Formato: LP-00001-01-01"
+                  ? `Formato: ${getSkuPrefix()}-00001-01-01`
                   : "Es el siguiente libre; puedes cambiarlo."}
             </p>
           </div>

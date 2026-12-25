@@ -1,4 +1,5 @@
 // Detalle de un catálogo: sus valores (agregar, editar, activar/desactivar, ordenar).
+import { getSkuPrefix } from "../../api/store";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router";
 import { ArrowDown, ArrowUp, ChevronLeft, Pencil } from "lucide-react";
@@ -193,7 +194,7 @@ export default function CatalogDetailPage() {
 
       {catalog.type === "sizes" && (
         <p className="text-xs text-gray-500 bg-gray-50 border border-gray-200 rounded px-3 py-2">
-          El código de cada talla va en el SKU de las variantes (LP-00001-<b>255</b>-01). Cambiarlo solo afecta las variantes que se creen después.
+          El código de cada talla va en el SKU de las variantes ({getSkuPrefix()}-00001-<b>255</b>-01). Cambiarlo solo afecta las variantes que se creen después.
         </p>
       )}
 

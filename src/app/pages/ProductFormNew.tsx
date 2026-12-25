@@ -20,10 +20,9 @@ import { ImagePickerV2 } from "../components/ImagePickerV2";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { RequirePermission } from "../components/RequirePermission";
 import {
-  SKU_CONFIG,
-  buildSkuRegex,
   buildSkuPlaceholder,
 } from "../config/skuConfig";
+import { getSkuPrefix } from "../../api/store";
 import { VariantEditor } from "../components/VariantEditor";
 import { ProductCatalogFields } from "../components/ProductCatalogFields";
 import { useCatalogs } from "../store/CatalogsContext";
@@ -135,7 +134,7 @@ export function ProductForm() {
       .map((p) => parseInt(p.sku?.split("-")[1] || "0"))
       .filter((n) => !isNaN(n))
       .reduce((a, n) => Math.max(a, n), 0);
-    return `LP-${String(max + 1).padStart(5, "0")}-01-01`;
+    return `${getSkuPrefix()}-${String(max + 1).padStart(5, "0")}-01-01`;
   };
   const nextSku = "";
   const skuTouched = useRef(false); // si la persona escribe su propio SKU, no se le cambia
