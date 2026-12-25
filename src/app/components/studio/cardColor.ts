@@ -42,17 +42,18 @@ export function tintFor(bg: Rgb): Rgb {
 }
 
 /** Qué tanto color lleva encima de la foto cada acabado (del boceto que aprobó Raúl) */
-const START_ALPHA = { dark: { clear: 0.55, glass: 0.38 }, light: { clear: 0.6, glass: 0.55 } };
+const START_ALPHA = { dark: { clear: 0.35, glass: 0.38 }, light: { clear: 0.5, glass: 0.55 } };
 /**
  * Con cuánto color se tapa la foto: el del acabado, o más si la letra no se leería sobre lo que hay detrás.
- * `behind` son los tonos de la foto en ese pedazo.
+ * `behind` son los tonos de la foto en ese pedazo. Transparente pide menos porque su letra lleva sombra.
  */
 export function alphaFor(finish: Exclude<Finish, "solid">, bg: Rgb, behind: Rgb[]) {
   const ink = inkFor(bg), text = rgbOf(ink.soft);
   let a = START_ALPHA[ink === ON_DARK ? "dark" : "light"][finish];
+  const [min, spare] = finish === "clear" ? [3, 0.3] : [4.5, 0.05];
   const reads = () => {
-    const bad = behind.filter((p) => contrast(p.map((v, i) => bg[i] * a + v * (1 - a)) as Rgb, text) < 4.5).length;
-    return bad <= behind.length * 0.05;
+    const bad = behind.filter((p) => contrast(p.map((v, i) => bg[i] * a + v * (1 - a)) as Rgb, text) < min).length;
+    return bad <= behind.length * spare;
   };
   while (a < 0.94 && !reads()) a += 0.04;
   return Math.min(a, 0.94);
