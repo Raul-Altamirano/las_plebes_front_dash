@@ -1,6 +1,5 @@
 import type { Product, ProductStatus } from "../types/product";
 import { buildSkuRegex, buildSkuPlaceholder } from "../config/skuConfig";
-import { SKU_CONFIG } from "../config/skuConfig";
 
 export interface ValidationError {
   field: string;

@@ -3,14 +3,16 @@ import { useNavigate } from "react-router-dom";
 import { useAuth } from "../store/AuthContext";
 import { Button } from "../components/ui/button";
 import { Card } from "../components/ui/card";
-import { Loader2, Mail, AlertCircle, Lock } from "lucide-react";
+import { Loader2, Mail, AlertCircle, Lock, Store as StoreIcon } from "lucide-react";
+import type { Store } from "../../api/store";
 import logo from "../../assets/xokly-logo.jpg";
 
 export default function Login() {
   const navigate = useNavigate();
   const { login } = useAuth();
 
-  const [tenantId] = useState("lasplebes"); // ✅ hook arriba, fijo
+  // El mismo correo y contraseña sirven en varias tiendas: se pregunta a cuál
+  const [stores, setStores] = useState<Store[] | null>(null);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [isLoading, setIsLoading] = useState(false);
@@ -21,8 +23,12 @@ export default function Login() {
     return emailRegex.test(email);
   };
 
-  const handleSubmit = async (e: FormEvent) => {
+  const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
+    void enter();
+  };
+
+  const enter = async (tenantId?: string) => {
     setError(null);
 
     if (!email || !password) {
@@ -38,14 +44,17 @@ export default function Login() {
     setIsLoading(true);
 
     try {
-await login(email, password, tenantId);
-
-console.log("LOGIN OK -> before nav:", window.location.href);
-navigate("/dashboard", { replace: true });
-setTimeout(() => console.log("after nav:", window.location.href), 50);
+      const changedStore = await login(email.trim(), password, tenantId);
+      if (changedStore) window.location.replace("/dashboard");
+      else navigate("/dashboard", { replace: true });
     } catch (err: any) {
       const code = err?.code || err?.error?.code;
       const msg = err?.message || err?.error?.message;
+
+      if (code === "CHOOSE_STORE" && err?.details?.stores?.length) {
+        setStores(err.details.stores);
+        return;
+      }
 
       let errorMessage = msg || "Error al iniciar sesión";
 
@@ -54,6 +63,7 @@ setTimeout(() => console.log("after nav:", window.location.href), 50);
       if (code === "VALIDATION_ERROR") errorMessage = "Datos inválidos";
       if (code === "USER_NOT_FOUND") errorMessage = "Usuario no encontrado";
       if (code === "USER_SUSPENDED") errorMessage = "Usuario suspendido. Contacta al administrador";
+      if (code === "STORE_SUSPENDED") errorMessage = "Esta tienda está suspendida. Contacta a Xokly";
       if (code === "INVALID_PASSWORD") errorMessage = "Contraseña inválida";
 
       setError(errorMessage);
@@ -68,13 +78,30 @@ setTimeout(() => console.log("after nav:", window.location.href), 50);
         <Card className="p-8 shadow-xl">
           <div className="text-center mb-8">
             <div className="flex items-center justify-center mx-auto mb-4">
-              <img src={logo} alt="Las Plebes Logo" className="w-32 h-32 object-contain" />
+              <img src={logo} alt="Xokly" className="w-32 h-32 object-contain" />
             </div>
             <h1 className="text-2xl font-bold text-gray-900 mb-2">Dashboard Xokly</h1>
-            <p className="text-sm text-gray-600">Ingresa tus credenciales para continuar</p>
+            <p className="text-sm text-gray-600">{stores ? "¿A qué tienda quieres entrar?" : "Ingresa tus credenciales para continuar"}</p>
           </div>
 
-          <form onSubmit={handleSubmit} className="space-y-5">
+          {stores && (
+            <div className="space-y-3">
+              {stores.map((s) => (
+                <Button key={s.tenantId} type="button" variant="outline" size="lg" className="w-full justify-start"
+                  disabled={isLoading} onClick={() => void enter(s.tenantId)}>
+                  <StoreIcon className="w-5 h-5 mr-2" />
+                  <span className="truncate">{s.name}</span>
+                </Button>
+              ))}
+              {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+              <button type="button" disabled={isLoading} className="w-full text-sm text-gray-600 hover:text-gray-900 py-2"
+                onClick={() => { setStores(null); setPassword(""); setError(null); }}>
+                Usar otra cuenta
+              </button>
+            </div>
+          )}
+
+          <form onSubmit={handleSubmit} className="space-y-5" hidden={!!stores}>
             <div className="space-y-2">
               <label htmlFor="email" className="block text-sm font-medium text-gray-700">
                 Email
