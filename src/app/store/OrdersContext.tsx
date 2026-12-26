@@ -14,6 +14,8 @@ import {
   OrderStatus,
   CreateOrderBody,
   ListOrdersParams,
+  OrdersSummary,
+  UpdateDiscountBody,
 } from "../services/ordersApi";
 import { useAudit } from "./AuditContext";
 
@@ -53,9 +55,12 @@ export interface OrdersContextType {
   /** Lista de pedidos. Si los filtros son los mismos que la última vez, no vuelve a pedir (usa lo guardado) salvo con { force: true }. */
   fetchOrders: (params?: ListOrdersParams, opts?: { force?: boolean }) => Promise<void>;
   lastFetch: number | null;
+  /** Totales de todos los pedidos del filtro actual */
+  summary: OrdersSummary | null;
   getOrder: (id: string) => Promise<OrderDTO>;
   createOrder: (body: CreateOrderBody) => Promise<OrderDTO>;
   updateStatus: (id: string, status: OrderStatus) => Promise<void>;
+  updateDiscount: (id: string, body: UpdateDiscountBody) => Promise<OrderDTO>;
   approveReview: (id: string) => Promise<void>;
   rejectReview: (id: string) => Promise<void>;
 
@@ -92,6 +97,7 @@ export function OrdersProvider({ children }: { children: ReactNode }) {
   // Carga por sección: recuerda los últimos filtros pedidos; al regresar a Pedidos no se vuelve a pedir
   const lastKey = useRef<string | null>(null);
   const [lastFetch, setLastFetch] = useState<number | null>(null);
+  const [summary, setSummary] = useState<OrdersSummary | null>(null);
 
   const fetchOrders = useCallback(async (params: ListOrdersParams = {}, opts: { force?: boolean } = {}) => {
     const key = JSON.stringify(params);
@@ -105,6 +111,7 @@ export function OrdersProvider({ children }: { children: ReactNode }) {
       setTotal(res.pagination.total);
       setPage(res.pagination.page);
       setTotalPages(res.pagination.totalPages);
+      setSummary(res.summary ?? null);
       setLastFetch(Date.now());
     } catch (err: any) {
       lastKey.current = null; // si falló, la próxima vez sí se vuelve a intentar
@@ -143,6 +150,7 @@ export function OrdersProvider({ children }: { children: ReactNode }) {
         cache.current.set(order.id, order);
         setOrders((prev) => [order, ...prev]);
         setTotal((prev) => prev + 1);
+        lastKey.current = null; // los totales cambiaron: al volver a Pedidos se piden de nuevo
         auditLog({
           action: "ORDER_CREATED",
           entity: { type: "order", id: order.id, label: order.orderNumber },
@@ -168,6 +176,7 @@ export function OrdersProvider({ children }: { children: ReactNode }) {
         throw new Error(`Transición inválida: ${prev.status} → ${status}`);
       }
       const updated = await ordersApi.updateStatus(id, status);
+      lastKey.current = null;
       cache.current.set(updated.id, updated);
       setOrders((list) => list.map((o) => (o.id === updated.id ? updated : o)));
       auditLog({
@@ -179,11 +188,31 @@ export function OrdersProvider({ children }: { children: ReactNode }) {
     [auditLog],
   );
 
+  // ── updateDiscount ─────────────────────────────────────────────────────────
+
+  const updateDiscount = useCallback(
+    async (id: string, body: UpdateDiscountBody): Promise<OrderDTO> => {
+      const prev = cache.current.get(id);
+      const updated = await ordersApi.updateDiscount(id, body);
+      lastKey.current = null;
+      cache.current.set(updated.id, updated);
+      setOrders((list) => list.map((o) => (o.id === updated.id ? updated : o)));
+      auditLog({
+        action: "ORDER_DISCOUNT_CHANGED",
+        entity: { type: "order", id: updated.id, label: updated.orderNumber },
+        metadata: { from: prev?.discountTotal ?? 0, to: updated.discountTotal ?? 0 },
+      });
+      return updated;
+    },
+    [auditLog],
+  );
+
   // ── approveReview ──────────────────────────────────────────────────────────
 
   const approveReview = useCallback(
     async (id: string) => {
       const updated = await ordersApi.approveReview(id);
+      lastKey.current = null;
       cache.current.set(updated.id, updated);
       setOrders((list) => list.map((o) => (o.id === updated.id ? updated : o)));
       auditLog({
@@ -199,6 +228,7 @@ export function OrdersProvider({ children }: { children: ReactNode }) {
   const rejectReview = useCallback(
     async (id: string) => {
       const updated = await ordersApi.rejectReview(id);
+      lastKey.current = null;
       cache.current.set(updated.id, updated);
       setOrders((list) => list.map((o) => (o.id === updated.id ? updated : o)));
       auditLog({
@@ -229,9 +259,11 @@ export function OrdersProvider({ children }: { children: ReactNode }) {
         error,
         fetchOrders,
         lastFetch,
+        summary,
         getOrder,
         createOrder,
         updateStatus,
+        updateDiscount,
         approveReview,
         rejectReview,
         getOrderById,

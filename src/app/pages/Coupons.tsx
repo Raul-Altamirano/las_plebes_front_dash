@@ -1,3 +1,4 @@
+import { dayForInput, endOfDayMx, startOfDayMx } from '../utils/mxDates';
 import { useState, useMemo } from 'react';
 import { Plus, Edit, Power, PowerOff, Trash2, Ticket, Calendar, Hash } from 'lucide-react';
 import { useCoupons } from '../store/CouponsContext';
@@ -121,8 +122,8 @@ export default function Coupons() {
     setFormData({
       code:             coupon.code,
       promotionId:      coupon.promotionId,
-      startsAt:         coupon.startsAt ? coupon.startsAt.split('T')[0] : '',
-      endsAt:           coupon.endsAt   ? coupon.endsAt.split('T')[0]   : '',
+      startsAt:         dayForInput(coupon.startsAt),
+      endsAt:           dayForInput(coupon.endsAt),
       usageLimit:       coupon.usageLimit != null ? String(coupon.usageLimit) : '',
       perCustomerLimit: String(coupon.perCustomerLimit ?? 1),
       isActive:         coupon.isActive,
@@ -147,8 +148,8 @@ export default function Coupons() {
     }
 
     if (formData.startsAt && formData.endsAt &&
-        new Date(formData.endsAt) <= new Date(formData.startsAt)) {
-      errs.endsAt = 'La fecha de fin debe ser posterior a la de inicio';
+        formData.endsAt < formData.startsAt) {
+      errs.endsAt = 'La fecha de fin no puede ser antes de la de inicio';
     }
 
     setErrors(errs);
@@ -164,8 +165,8 @@ export default function Coupons() {
       code:             formData.code.trim().toUpperCase(),
       promotionId:      formData.promotionId,
       isActive:         formData.isActive,
-      startsAt:         formData.startsAt ? new Date(formData.startsAt).toISOString() : undefined,
-      endsAt:           formData.endsAt   ? new Date(formData.endsAt).toISOString()   : undefined,
+      startsAt:         formData.startsAt ? startOfDayMx(formData.startsAt) : undefined,
+      endsAt:           formData.endsAt   ? endOfDayMx(formData.endsAt)   : undefined,
       usageLimit:       formData.usageLimit ? parseInt(formData.usageLimit) : undefined,
       perCustomerLimit: parseInt(formData.perCustomerLimit) || 1,
     };

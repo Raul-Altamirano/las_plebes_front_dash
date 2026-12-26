@@ -20,10 +20,9 @@ import { ImagePickerV2 } from "../components/ImagePickerV2";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { RequirePermission } from "../components/RequirePermission";
 import {
-  SKU_CONFIG,
-  buildSkuRegex,
   buildSkuPlaceholder,
 } from "../config/skuConfig";
+import { getSkuPrefix } from "../../api/store";
 import { VariantEditor } from "../components/VariantEditor";
 import { ProductCatalogFields } from "../components/ProductCatalogFields";
 import { useCatalogs } from "../store/CatalogsContext";
@@ -49,6 +48,7 @@ import { Switch } from "../components/ui/switch";
 import { Label } from "../components/ui/label";
 import { useEnsureLoaded } from '../hooks/useEnsureLoaded';
 import { getNextSku, getProduct } from "../../api/products";
+import { getTotalStock } from "../utils/stockHelpers";
 
 const haveVariantsChanged = (
   original: ProductVariant[] | undefined,
@@ -69,6 +69,7 @@ const haveVariantsChanged = (
       variant.color !== orig.color ||
       variant.price !== orig.price ||
       variant.stock !== orig.stock ||
+      (variant.readyStock ?? 0) !== (orig.readyStock ?? 0) ||
       variant.cost !== orig.cost ||
       variant.colorHex !== orig.colorHex ||
       JSON.stringify((variant.images ?? []).map((i) => i.id).sort()) !==
@@ -133,7 +134,7 @@ export function ProductForm() {
       .map((p) => parseInt(p.sku?.split("-")[1] || "0"))
       .filter((n) => !isNaN(n))
       .reduce((a, n) => Math.max(a, n), 0);
-    return `LP-${String(max + 1).padStart(5, "0")}-01-01`;
+    return `${getSkuPrefix()}-${String(max + 1).padStart(5, "0")}-01-01`;
   };
   const nextSku = "";
   const skuTouched = useRef(false); // si la persona escribe su propio SKU, no se le cambia
@@ -435,6 +436,7 @@ export function ProductForm() {
           formData.sku !== originalProduct.sku ||
           formData.price !== originalProduct.price ||
           formData.stock !== originalProduct.stock ||
+          (formData.readyStock ?? 0) !== (originalProduct.readyStock ?? 0) ||
           formData.categoryId !== originalProduct.categoryId ||
           formData.description !== originalProduct.description ||
           formData.cost !== originalProduct.cost ||
@@ -521,25 +523,18 @@ export function ProductForm() {
       const hasOwn = (val: number | null | undefined, oldBase: number | null | undefined) =>
         val !== undefined && val !== null && val > 0 && !(oldBase !== undefined && oldBase !== null && val === oldBase);
 
-      const enrichedVariants = updatedVariants.map((v, index) => {
+      const enrichedVariants = updatedVariants.map((v) => {
         const inheritedPrice = hasOwn(v.price, oldBasePrice) ? v.price! : formData.price || 0;
 
         const inheritedCost = formData.trackCost
           ? hasOwn(v.cost, oldBaseCost) ? v.cost! : formData.cost || 0
           : 0;
 
-        const inheritedStock =
-          index === 0
-            ? (v.stock ?? 0) > 0
-              ? v.stock!
-              : formData.stock || 0
-            : (v.stock ?? 0);
-
         return {
           ...v,
           price: inheritedPrice,
           cost: inheritedCost,
-          stock: inheritedStock,
+          stock: v.stock ?? 0, // una talla en 0 se queda en 0: no hereda el stock general
           images: v.images ?? [],
         };
       });
@@ -547,7 +542,7 @@ export function ProductForm() {
       // mandarlas repetidas en cada talla hacía que una bota de 70 variantes pasara de 100 KB.
       const variantsPayload = enrichedVariants.map((v) => ({
         id: v.id, sku: v.sku, size: v.size, color: v.color, colorId: v.colorId,
-        price: v.price, cost: v.cost, stock: v.stock,
+        price: v.price, cost: v.cost, stock: v.stock, readyStock: v.readyStock ?? 0,
       }));
       console.log(
         "[handleSubmit] basePayload preview — colorGroups:",
@@ -559,10 +554,12 @@ export function ProductForm() {
         sku: formData.sku!,
         price: formData.price || 0,
         stock: formData.stock || 0,
+        readyStock: Math.min(formData.readyStock || 0, formData.stock || 0),
         status: targetStatus,
         categoryId: formData.categoryId!,
         description: formData.description,
-        images: [], // siempre vacío, fotos viven en colorGroups
+        // Con variantes las fotos viven en colorGroups. Sin variantes van aquí: mandar [] las borraba de R2.
+        images: formData.hasVariants ? [] : parentImages,
         colorGroups: enrichedColorGroups, // ← nuevo
         updatedAt: new Date().toISOString(),
         isArchived: originalProduct?.isArchived || false,
@@ -1165,18 +1162,22 @@ export function ProductForm() {
                 <input
                   type="number"
                   min="0"
-                  value={formData.stock || 0}
+                  value={formData.hasVariants ? getTotalStock(formData as Product) : formData.stock || 0}
                   onChange={(e) =>
                     handleChange("stock", parseInt(e.target.value) || 0)
                   }
                   id="field-stock"
-                className={`w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none ${
+                  disabled={formData.hasVariants}
+                className={`w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none disabled:bg-gray-50 disabled:text-gray-600 ${
                     errors.stock
                       ? "border-red-300 focus:ring-red-500"
                       : "border-gray-300"
                   }`}
                   placeholder="0"
                 />
+                {formData.hasVariants && (
+                  <p className="mt-1 text-xs text-gray-500">Es la suma de las tallas. Se cambia abajo, en Variantes.</p>
+                )}
                 {errors.stock && (
                   <p className="mt-1 text-sm text-red-600 flex items-center gap-1">
                     <AlertCircle className="w-4 h-4" />
@@ -1184,6 +1185,28 @@ export function ProductForm() {
                   </p>
                 )}
               </div>
+
+              {/* Listos para entrega: con variantes se pone en cada talla */}
+              {!formData.hasVariants && (
+                <div>
+                  <label htmlFor="field-readyStock" className="block text-sm font-medium text-gray-700 mb-1">
+                    Listos para entrega
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    max={formData.stock || 0}
+                    value={Math.min(formData.readyStock || 0, formData.stock || 0)}
+                    onChange={(e) =>
+                      handleChange("readyStock", Math.min(formData.stock || 0, Math.max(0, parseInt(e.target.value) || 0)))
+                    }
+                    id="field-readyStock"
+                    disabled={!formData.stock}
+                    className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none disabled:bg-gray-50"
+                  />
+                  <p className="mt-1 text-xs text-gray-500">Del stock, los que ya tienes contigo.</p>
+                </div>
+              )}
             </div>
           </div>
 

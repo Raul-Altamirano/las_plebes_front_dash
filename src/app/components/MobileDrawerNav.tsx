@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate } from 'react-router';
 import { X, LogOut, ChevronDown } from 'lucide-react';
 import { useAuth } from '../store/AuthContext';
 import { useAudit } from '../store/AuditContext';
-import logo from '../../assets/logo_las_plabes.jpg';
+import { StoreBrand } from './StoreBrand';
 import {
   NAV_SECTIONS,
   SETTINGS_SECTION,
@@ -133,11 +133,7 @@ export function MobileDrawerNav({ isOpen, onClose }: MobileDrawerNavProps) {
         aria-hidden={!isOpen}
       >
         <div className="px-4 py-3 border-b border-gray-200 flex items-center gap-3">
-          <img src={logo} alt="Las Plebes" className="w-9 h-9 object-contain rounded-md" />
-          <div className="flex-1 min-w-0">
-            <p className="text-sm font-semibold text-gray-900 leading-tight">Las Plebes</p>
-            <p className="text-xs text-gray-500">Dashboard</p>
-          </div>
+          <StoreBrand size="w-9 h-9" />
           <button onClick={onClose} className="text-gray-500 p-2 -mr-2" aria-label="Cerrar menú">
             <X className="w-5 h-5" />
           </button>

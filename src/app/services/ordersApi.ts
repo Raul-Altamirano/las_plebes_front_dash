@@ -32,7 +32,8 @@ export type PaymentMethod =
   | 'CARD_TERMINAL'
   | 'OTHER';
 
-export type OrderChannel = 'ONLINE' | 'MANUAL';
+// El backend regresa OFFLINE para los pedidos manuales; al filtrar o crear se manda MANUAL
+export type OrderChannel = 'ONLINE' | 'MANUAL' | 'OFFLINE' | 'WHATSAPP' | 'INSTAGRAM';
 
 export interface OrderItemDTO {
   productId?: string;
@@ -77,11 +78,37 @@ export interface OrderDTO {
   discountTotal?: number;
   shipping: number;
   total: number;
+  /** Cuánto no cuadra el total. > 0: descuento cobrado sin registrar · < 0: total mayor que sus productos */
+  totalDiff?: number;
+  amountHistory?: OrderAmountChange[];
   pdfUrl?: string;
   notes?: string;
   createdAt: string;
   updatedAt: string;
 }
+
+export interface OrderAmountChange {
+  type: 'DISCOUNT_REGISTERED' | 'DISCOUNT_SET';
+  from: { discountTotal: number; total: number };
+  to: { discountTotal: number; total: number };
+  reason?: string | null;
+  at: string;
+  byName?: string | null;
+}
+
+/** Totales de TODOS los pedidos del filtro, no solo los de la página */
+export interface OrdersSummary {
+  collected: { amount: number; orders: number };
+  toCollect: { amount: number; orders: number };
+  discounts: { amount: number; orders: number };
+  pairs: number;
+  avgTicket: number;
+  mismatch: { count: number; orders: { id: string; orderNumber: string; diff: number }[] };
+}
+
+export type UpdateDiscountBody =
+  | { mode: 'register'; amount: number }
+  | { mode: 'set'; discountTotal: number; reason: string };
 
 export interface CreateOrderBody {
   customer: OrderCustomer;
@@ -104,6 +131,7 @@ export interface ListOrdersParams {
   toDate?: string;
   page?: number;
   limit?: number;
+  summary?: boolean;
 }
 
 export interface ListOrdersResponse {
@@ -114,6 +142,7 @@ export interface ListOrdersResponse {
     total: number;
     totalPages: number;
   };
+  summary?: OrdersSummary;
 }
 
 // ─── API calls ────────────────────────────────────────────────────────────────
@@ -133,6 +162,8 @@ export const ordersApi = {
     if (params.toDate)        qs.set('toDate', params.toDate);
     if (params.page != null)  qs.set('page', String(params.page));
     if (params.limit != null) qs.set('limit', String(params.limit));
+
+    if (params.summary)       qs.set('summary', '1');
 
     const path = qs.toString() ? `${BASE}?${qs}` : BASE;
     return apiFetch<ListOrdersResponse>(path, { label: 'orders.list' });
@@ -168,6 +199,19 @@ async updateStatus(id: string, status: OrderStatus): Promise<OrderDTO> {
     method: 'PATCH',
     body: JSON.stringify({ status }),
     label: 'orders.updateStatus',
+  });
+  return res.data;
+},
+
+  /**
+   * PATCH /api/v1/orders/:id/discount
+   * register: anota un descuento ya cobrado (el total no cambia) · set: cambia el de un pedido sin cobrar
+   */
+async updateDiscount(id: string, body: UpdateDiscountBody): Promise<OrderDTO> {
+  const res = await apiFetch<{ data: OrderDTO }>(`${BASE}/${id}/discount`, {
+    method: 'PATCH',
+    body: JSON.stringify(body),
+    label: 'orders.updateDiscount',
   });
   return res.data;
 },

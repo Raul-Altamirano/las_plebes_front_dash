@@ -1,5 +1,6 @@
 // src/api/identity.ts
 import { apiFetch, setToken } from "./http";
+import type { Store } from "./store";
 
 // ================== AUTH ==================
 export type LoginBody = {
@@ -9,6 +10,8 @@ export type LoginBody = {
 
 export type LoginResponse = {
   accessToken: string;
+  /** Falta si la lambda de identidad es anterior al login por correo */
+  store?: Store;
   user: {
     id: string;
     name: string;
@@ -41,13 +44,21 @@ export async function health() {
   return apiFetch<{ ok: true }>("/health", { auth: false, label: "identity.health" });
 }
 
-export async function login(body: LoginBody, tenantId = "lasplebes") {
+/**
+ * Sin tenantId el servidor busca la tienda por el correo. Si la contraseña sirve en varias,
+ * falla con 409 CHOOSE_STORE y `details.stores`; se vuelve a llamar con la elegida.
+ */
+export async function login(body: LoginBody, tenantId = ""): Promise<LoginResponse> {
   const res = await apiFetch<LoginResponse>("/auth/login", {
     method: "POST",
     auth: false,
-    tenant: tenantId, // ✅ login requiere X-Tenant-Id
+    tenant: tenantId, // vacío = no se manda X-Tenant-Id
     label: "auth.login",
     body: JSON.stringify(body),
+  }).catch((err) => {
+    // Lambda anterior (o regresada con rollback): solo conoce Las Plebes
+    if (!tenantId && err?.status === 400 && /tenantId/i.test(err.message)) return login(body, "lasplebes");
+    throw err;
   });
 
   setToken(res.accessToken);

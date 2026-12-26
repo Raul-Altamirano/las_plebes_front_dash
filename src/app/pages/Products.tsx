@@ -19,7 +19,7 @@ import {
   sortProducts, 
   paginate
 } from '../utils/productHelpers';
-import { isOutOfStockDerived } from '../utils/stockHelpers';
+import { getCoverImage, getReadyStock, getTotalStock, isOutOfStockDerived } from '../utils/stockHelpers';
 import { exportToCSV, formatDateForCSV, formatMoneyForCSV } from '../utils/csvExport';
 import { useEnsureLoaded } from '../hooks/useEnsureLoaded';
 import { RefreshButton } from '../components/RefreshButton';
@@ -55,6 +55,7 @@ const { categories } = useCategories();
     setPageSize,
     setIncludeArchived,
     setShowOutOfStock,
+    setShowReady,
     resetFilters
   } = useProductsQueryParams();
 
@@ -155,12 +156,14 @@ const activeCategories = (categories ?? []).filter(c => c.status === 'ACTIVE');
     const paginated = paginate(sorted, queryState.page, queryState.pageSize);
     
     return { ...paginated, allFiltered: sorted };
-  }, [products, pubFilter, metaIds, debouncedQuery, queryState.status, queryState.category, queryState.sort, queryState.page, queryState.pageSize, queryState.includeArchived, queryState.showOutOfStock]);
+  }, [products, pubFilter, metaIds, debouncedQuery, queryState.status, queryState.category, queryState.sort, queryState.page, queryState.pageSize, queryState.includeArchived, queryState.showOutOfStock, queryState.showReady]);
 
   // Calcular total de productos agotados (sin filtros)
   const outOfStockCount = useMemo(() => {
     return (products ?? []).filter(p => isOutOfStockDerived(p)).length;
   }, [products]);
+
+  const readyCount = useMemo(() => (products ?? []).filter((p) => !p.isArchived && getReadyStock(p) > 0).length, [products]);
 
   // Check if user can create products
   const canCreateProducts = hasPermission('product:create');
@@ -195,7 +198,7 @@ const activeCategories = (categories ?? []).filter(c => c.status === 'ACTIVE');
   const handleBulkActivate = () => {
     // Validar que todos los productos tengan imágenes y precio válido
     const productsToActivate = (products ?? []).filter(p => selectedIds.includes(p.id));
-    const invalidProducts = productsToActivate.filter(p => p.images.length === 0 || p.price <= 0);
+    const invalidProducts = productsToActivate.filter(p => !getCoverImage(p) || p.price <= 0);
 
     if (invalidProducts.length > 0) {
       const invalidNames = invalidProducts.map(p => p.name).join(', ');
@@ -267,7 +270,8 @@ const category = allCategories.find(c => c.id === product.categoryId);
         sku: product.sku,
         name: product.name,
         price: formatMoneyForCSV(product.price),
-        stock: product.stock.toString(),
+        stock: getTotalStock(product).toString(),
+        readyStock: getReadyStock(product).toString(),
         status: product.status,
         category: category ? category.name : '',
         hasVariants: product.hasVariants ? 'Sí' : 'No',
@@ -373,7 +377,7 @@ const category = allCategories.find(c => c.id === product.categoryId);
       )}
 
       {/* Toggles: Archived & Out of Stock */}
-      <div className="flex items-center gap-6">
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
         <div className="flex items-center gap-2">
           <input
             type="checkbox"
@@ -400,6 +404,24 @@ const category = allCategories.find(c => c.id === product.categoryId);
             {outOfStockCount > 0 && (
               <span className="ml-1.5 inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium bg-red-100 text-red-700">
                 {outOfStockCount}
+              </span>
+            )}
+          </label>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <input
+            type="checkbox"
+            id="showReady"
+            checked={!!queryState.showReady}
+            onChange={(e) => setShowReady(e.target.checked)}
+            className="w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500"
+          />
+          <label htmlFor="showReady" className="text-sm text-gray-700 cursor-pointer">
+            Listos para entrega
+            {readyCount > 0 && (
+              <span className="ml-1.5 inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium bg-emerald-100 text-emerald-800">
+                {readyCount}
               </span>
             )}
           </label>

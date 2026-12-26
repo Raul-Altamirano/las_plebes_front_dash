@@ -2,6 +2,7 @@
 import React, { createContext, useContext, useEffect, useMemo, useState } from "react";
 import * as identity from "../../api/identity";
 import { setToken, setUnauthorizedHandler } from "../../api/http";
+import { setStore } from "../../api/store";
 
 export type AuthUser = {
   id: string;
@@ -26,7 +27,8 @@ type AuthContextValue = {
 
   // Auth
   accessToken: string | null;
-  login: (email: string, password: string, tenantId?: string) => Promise<void>;
+  /** true si entró a otra tienda que la anterior: hay que recargar para no mezclar datos */
+  login: (email: string, password: string, tenantId?: string) => Promise<boolean>;
   logout: () => void;
 
   // Permisos
@@ -84,6 +86,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const login = async (email: string, password: string, tenantId?: string) => {
     const res = await identity.login({ email, password }, tenantId);
+    const changedStore = setStore(res.store ?? { tenantId: "lasplebes", name: "Las Plebes" });
 
       localStorage.removeItem(LS_USER);
 
@@ -99,6 +102,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     localStorage.setItem(LS_CURRENT_USER_ID, res.user.id);
 
     setToken(res.accessToken);
+    return changedStore;
   };
 
   /** Borra la sesión y lo guardado en caché (de este usuario), sin redirigir */
@@ -127,7 +131,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     window.location.replace("/login");
   };
 
-  // Sesión vencida (401 de cualquier lambda): se cierra y se manda al login con aviso;
+  // Sesión vencida (401 con el token ya caducado): se cierra y se manda al login con aviso;
   // al volver a entrar regresa a la pantalla donde estaba.
   useEffect(() => {
     let done = false;

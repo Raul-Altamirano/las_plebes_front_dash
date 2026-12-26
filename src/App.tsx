@@ -48,6 +48,7 @@ import { Coverage } from "./app/pages/Coverage";
 import { UsersAndRoles } from "./app/pages/UsersAndRoles";
 import { Audit } from "./app/pages/Audit";
 import Login from "./app/pages/Login";
+import ActivateAccount from "./app/pages/ActivateAccount";
 import { SearchResults } from "./app/pages/SearchResults";
 
 import { MarketplacesProvider } from "./app/store/MarketplacesContext";
@@ -70,12 +71,16 @@ import RestockPage from "./app/pages/RestockPage";
 import PurchaseOrderDetail from "./app/pages/PurchaseOrderDetail";
 import CatalogsPage from "./app/pages/CatalogsPage";
 import { StorefrontProvider } from "./app/store/StorefrontContext";
+import { StoreSettingsProvider } from "./app/store/StoreSettingsContext";
+import { MetaConnectionProvider } from "./app/store/MetaConnectionContext";
+import { PublishedStoriesProvider } from "./app/store/PublishedStoriesContext";
+import { PublishJobsProvider } from "./app/store/PublishJobsContext";
 import StorefrontHomePage from "./app/pages/StorefrontHomePage";
 import CatalogDetailPage from "./app/pages/CatalogDetailPage";
 import ColorsPage from "./app/pages/ColorsPage";
 import ChannelsPage from "./app/pages/ChannelsPage"; // MOCKUP
 import CampaignsPage from "./app/pages/CampaignsPage"; // MOCKUP
-import StudioPage from "./app/pages/StudioPage"; // MOCKUP
+import StudioPage from "./app/pages/StudioPage";
 import DiscountsPage from "./app/pages/DiscountsPage";
 
 
@@ -416,6 +421,7 @@ function App() {
                       </PublicOnly>
                     }
                   />
+                  <Route path="/activar" element={<ActivateAccount />} />
                   <Route path="/terms" element={<TermsAndConditions />} />
 
                   <Route
@@ -438,7 +444,7 @@ function App() {
                                               <InboxProvider>
                                                 <NotesProvider>
                                                   <PaymentsProvider>
-                                                    <StorefrontProvider><AppLayout /></StorefrontProvider>
+                                                    <StorefrontProvider><StoreSettingsProvider><MetaConnectionProvider><PublishedStoriesProvider><PublishJobsProvider><AppLayout /></PublishJobsProvider></PublishedStoriesProvider></MetaConnectionProvider></StoreSettingsProvider></StorefrontProvider>
                                                   </PaymentsProvider>
                                                 </NotesProvider>
                                               </InboxProvider>

@@ -1,6 +1,6 @@
 import { Link, useLocation } from 'react-router-dom';
 import { useAuth } from '../store/AuthContext';
-import logo from '../../assets/logo_las_plabes.jpg';
+import { StoreBrand } from './StoreBrand';
 import {
   NAV_SECTIONS,
   SETTINGS_SECTION,
@@ -86,11 +86,7 @@ export function SidebarNav() {
   return (
     <aside className="hidden lg:flex lg:flex-col w-60 bg-white border-r border-gray-200 h-screen sticky top-0">
       <div className="px-4 py-4 border-b border-gray-200 flex items-center gap-3">
-        <img src={logo} alt="Las Plebes" className="w-10 h-10 object-contain rounded-md" />
-        <div className="min-w-0">
-          <p className="text-sm font-semibold text-gray-900 leading-tight">Las Plebes</p>
-          <p className="text-xs text-gray-500">Dashboard</p>
-        </div>
+        <StoreBrand />
       </div>
 
       <nav aria-label="Menú principal" className="flex-1 px-3 py-3 overflow-y-auto space-y-0.5">

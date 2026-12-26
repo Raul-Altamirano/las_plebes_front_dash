@@ -13,6 +13,11 @@ export default defineConfig({
   server: {
     host:true,
     proxy: {
+      "/api/accounts": {
+        target: process.env.ADMIN_API ?? "https://gak2niwa92.execute-api.us-east-1.amazonaws.com",
+        changeOrigin: true,
+        rewrite: (p) => p.replace(/^\/api\/accounts/, "/api/auth"),
+      },
       "/api/identity": {
         target: "https://bjqd53qndxvche2oljwdzvf6z40zwojf.lambda-url.us-east-1.on.aws",
         changeOrigin: true,

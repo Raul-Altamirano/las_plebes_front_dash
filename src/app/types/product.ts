@@ -31,6 +31,8 @@ export interface ProductVariant {
   cost?: number;
   colorHex?: string;
   stock: number;
+  /** Listos para entrega: cuántos del stock ya tiene la tienda. Nunca más que `stock`. */
+  readyStock?: number;
   images?: ProductImage[];
   updatedAt?: string;
 }
@@ -47,6 +49,8 @@ export interface Product {
   price?: number;
   cost?: number;
   stock?: number;
+  /** Solo cuando no tiene variantes (con variantes va en cada una) */
+  readyStock?: number;
   images: ProductImage[];       // siempre vacío cuando usa colorGroups
   colorGroups?: ColorGroup[];
   hasVariants?: boolean;

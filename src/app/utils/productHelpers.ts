@@ -1,6 +1,6 @@
 import { Product } from '../types/product';
 import { DEFAULT_LOW_STOCK_THRESHOLD, RECENT_PRODUCTS_LIMIT, LOW_STOCK_PRODUCTS_LIMIT } from './constants';
-import { isOutOfStockDerived, getTotalStock } from './stockHelpers';
+import { isOutOfStockDerived, getReadyStock, getTotalStock } from './stockHelpers';
 
 export interface ProductQueryState {
   q: string;
@@ -11,6 +11,7 @@ export interface ProductQueryState {
   pageSize: number;
   includeArchived: boolean;
   showOutOfStock?: boolean; // Nuevo filtro para productos agotados
+  showReady?: boolean; // Solo los que tienen algo listo para entrega
 }
 
 export type SortOption = 'UPDATED_DESC' | 'PRICE_ASC' | 'PRICE_DESC' | 'STOCK_ASC' | 'NAME_ASC';
@@ -57,7 +58,9 @@ export function filterProducts(products: Product[], queryState: ProductQueryStat
       !queryState.showOutOfStock || 
       isOutOfStockDerived(product);
 
-    return matchesSearch && matchesStatus && matchesCategory && matchesArchived && matchesOutOfStock;
+    const matchesReady = !queryState.showReady || getReadyStock(product) > 0;
+
+    return matchesSearch && matchesStatus && matchesCategory && matchesArchived && matchesOutOfStock && matchesReady;
   });
 }
 
@@ -77,7 +80,7 @@ export function sortProducts(products: Product[], sortKey: SortOption): Product[
     case 'PRICE_DESC':
       return sorted.sort((a, b) => (b.price ?? 0) - (a.price ?? 0));
     case 'STOCK_ASC':
-      return sorted.sort((a, b) => (a.stock ?? 0) - (b.stock ?? 0));
+      return sorted.sort((a, b) => getTotalStock(a) - getTotalStock(b));
     case 'NAME_ASC':
       return sorted.sort((a, b) => a.name.localeCompare(b.name));
     default:
@@ -116,7 +119,7 @@ export function getDashboardMetrics(products: Product[], lowStockThreshold: numb
   
   // Stock bajo: solo productos ACTIVE o PAUSED con stock <= threshold
   const lowStockProducts = (products ?? []).filter(
-    p => (p.status === 'ACTIVE' || p.status === 'PAUSED') && (p.stock ?? 0) <= lowStockThreshold
+    p => (p.status === 'ACTIVE' || p.status === 'PAUSED') && getTotalStock(p) <= lowStockThreshold
   );
 
   // Últimos productos editados (ordenados por updatedAt desc)
@@ -126,7 +129,7 @@ export function getDashboardMetrics(products: Product[], lowStockThreshold: numb
 
   // Top productos con stock bajo (ordenados por stock ascendente)
   const topLowStock = [...lowStockProducts]
-    .sort((a, b) => (a.stock ?? 0) - (b.stock ?? 0))
+    .sort((a, b) => getTotalStock(a) - getTotalStock(b))
     .slice(0, LOW_STOCK_PRODUCTS_LIMIT);
 
   return {

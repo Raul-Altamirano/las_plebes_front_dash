@@ -14,7 +14,7 @@ const pares = (n: number) => `${n} ${n === 1 ? "par" : "pares"}`;
 const NO_COLOR = "__sin_color__";
 const colorKey = (r: RestockRow) => r.colorId ?? r.colorName ?? NO_COLOR;
 
-function compareSize(a: string | null, b: string | null) {
+export function compareSize(a: string | null, b: string | null) {
   const na = parseFloat(a ?? ""), nb = parseFloat(b ?? "");
   if (Number.isFinite(na) && Number.isFinite(nb)) return na - nb;
   if (Number.isFinite(na)) return -1;
