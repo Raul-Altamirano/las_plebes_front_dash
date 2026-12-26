@@ -1,7 +1,7 @@
 // src/app/store/AuthContext.tsx
 import React, { createContext, useContext, useEffect, useMemo, useState } from "react";
 import * as identity from "../../api/identity";
-import { setToken } from "../../api/http";
+import { setToken, setUnauthorizedHandler } from "../../api/http";
 import { setStore } from "../../api/store";
 
 export type AuthUser = {
@@ -105,7 +105,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return changedStore;
   };
 
-  const logout = () => {
+  /** Borra la sesión y lo guardado en caché (de este usuario), sin redirigir */
+  const clearSession = () => {
     setAccessToken(null);
     setAuthUser(null);
     setCurrentUserId("");
@@ -123,8 +124,27 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         .filter((k) => k.startsWith("cache:"))
         .forEach((k) => localStorage.removeItem(k));
     } catch {}
+  };
+
+  const logout = () => {
+    clearSession();
     window.location.replace("/login");
   };
+
+  // Sesión vencida (401 con el token ya caducado): se cierra y se manda al login con aviso;
+  // al volver a entrar regresa a la pantalla donde estaba.
+  useEffect(() => {
+    let done = false;
+    setUnauthorizedHandler(() => {
+      if (done || window.location.pathname.startsWith("/login")) return;
+      done = true;
+      const from = window.location.pathname + window.location.search;
+      clearSession();
+      window.location.replace(`/login?vencida=1&from=${encodeURIComponent(from)}`);
+    });
+    return () => setUnauthorizedHandler(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // lo que el selector necesita (cambiar id)
   const setCurrentUser = (userId: string) => {

@@ -1,15 +1,18 @@
 import { useState, type FormEvent } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "../store/AuthContext";
 import { Button } from "../components/ui/button";
 import { Card } from "../components/ui/card";
 import { Loader2, Mail, AlertCircle, Lock, Store as StoreIcon } from "lucide-react";
 import type { Store } from "../../api/store";
+import { returnTo } from "../utils/returnTo";
 import logo from "../../assets/xokly-logo.jpg";
 
 export default function Login() {
   const navigate = useNavigate();
   const { login } = useAuth();
+  const [params] = useSearchParams();
+  const expired = params.get("vencida") === "1";
 
   // El mismo correo y contraseña sirven en varias tiendas: se pregunta a cuál
   const [stores, setStores] = useState<Store[] | null>(null);
@@ -45,8 +48,9 @@ export default function Login() {
 
     try {
       const changedStore = await login(email.trim(), password, tenantId);
+      // Otra tienda: se recarga en el inicio, porque la pantalla de "from" era de la anterior
       if (changedStore) window.location.replace("/dashboard");
-      else navigate("/dashboard", { replace: true });
+      else navigate(returnTo(params.toString()), { replace: true });
     } catch (err: any) {
       const code = err?.code || err?.error?.code;
       const msg = err?.message || err?.error?.message;
@@ -140,6 +144,13 @@ export default function Login() {
                 />
               </div>
             </div>
+
+            {expired && !error && (
+              <div role="status" className="flex items-start gap-2 p-3 bg-amber-50 border border-amber-200 rounded-lg">
+                <AlertCircle className="w-5 h-5 text-amber-600 flex-shrink-0 mt-0.5" />
+                <p className="text-sm text-amber-800">Tu sesión venció. Vuelve a entrar y te regresamos a donde estabas.</p>
+              </div>
+            )}
 
             {error && (
               <div className="flex items-start gap-2 p-3 bg-red-50 border border-red-200 rounded-lg">

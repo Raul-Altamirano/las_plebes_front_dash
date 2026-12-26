@@ -27,6 +27,23 @@ export function setToken(token: string | null) {
   else localStorage.setItem(LS_TOKEN, token);
 }
 
+/** Lee la caducidad del JWT. Un token ilegible cuenta como caducado. */
+function isExpired(token: string): boolean {
+  try {
+    const payload = JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
+    return typeof payload.exp === "number" && payload.exp * 1000 <= Date.now() + 60_000;
+  } catch {
+    return true;
+  }
+}
+
+// Sesión vencida: un 401 con el token ya caducado avisa aquí
+// (AuthContext registra el manejador: cierra la sesión y manda al login).
+let onUnauthorized: (() => void) | null = null;
+export function setUnauthorizedHandler(fn: (() => void) | null) {
+  onUnauthorized = fn;
+}
+
 type ApiFetchOptions = RequestInit & {
   auth?: boolean;
   tenant?: string;
@@ -176,6 +193,9 @@ export function createApiClient(rawBase: string) {
         _req: { method, url, path, tenant: tenantId, hasAuth: auth, requestId },
       };
       console.warn(`API ✗ ${res.status} ${method} ${path}${opts.label ? ` [${opts.label}]` : ""}: ${message}`, err.details ?? "");
+      // Solo si el token caducó. Un 401 con el token vigente es falla de esa lambda: se queda en su pantalla,
+      // porque sacar de la sesión metería al usuario en un ciclo de login.
+      if (res.status === 401 && auth && token && isExpired(token)) onUnauthorized?.();
       throw err;
     }
 
