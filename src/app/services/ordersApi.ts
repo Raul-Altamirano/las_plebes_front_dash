@@ -117,6 +117,8 @@ export interface CreateOrderBody {
   paymentMethod?: PaymentMethod;
   channel?: OrderChannel;
   shippingAddress?: OrderShippingAddress;
+  /** CP de entrega: es lo único de la dirección que guarda el servidor */
+  deliveryZip?: string;
   discountTotal?: number;
   shipping?: number;
   notes?: string;
