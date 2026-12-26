@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { ArrowDown, ArrowUp, ChevronDown, Diamond, Image as ImageIcon, LayoutTemplate, ShoppingBag, SquareStack, Trash2 } from "lucide-react";
 import { useStorefront } from "../store/StorefrontContext";
+import { useStoreSettings } from "../store/StoreSettingsContext";
 import { useAuth } from "../store/AuthContext";
 import { useToast } from "../store/ToastContext";
 import { useEnsureLoaded } from "../hooks/useEnsureLoaded";
@@ -13,6 +14,7 @@ import { Switch } from "../components/ui/switch";
 import { HeroEditor, ProductsEditor } from "../components/storefront/BlockEditors";
 import { BannersTab, SpaceEditor, spaceInfo } from "../components/storefront/Banners";
 import { CollectionsEditor } from "../components/storefront/CollectionsEditor";
+import { StoreSettingsTab } from "../components/storefront/StoreSettingsTab";
 import { DeviceToggle, type Device } from "../components/storefront/LayoutPreview";
 import { MAX_BLOCKS, SECTION_LABEL, newId, type Banner, type Block } from "../types/storefront";
 
@@ -40,10 +42,12 @@ export default function StorefrontHomePage() {
   const { home, blocks, dirty, status, error, lastFetch, refresh, ensureLoaded, setBlocks, save, publish, discard, banners, bannersStatus, ensureBanners, refreshBanners, editingDirty } = useStorefront();
   const { hasPermission } = useAuth();
   const { showToast } = useToast();
-  useEnsureLoaded(ensureLoaded, ensureBanners);
+  const settings = useStoreSettings();
+  useEnsureLoaded(ensureLoaded, ensureBanners, settings.ensureLoaded);
   const [params, setParams] = useSearchParams();
-  const tab = params.get("tab") === "banners" ? "banners" : "home";
-  const setTab = (t: "home" | "banners") => setParams(t === "banners" ? { tab: t } : {}, { replace: true });
+  const wanted = params.get("tab");
+  const tab = wanted === "banners" || wanted === "datos" ? wanted : "home";
+  const setTab = (t: "home" | "banners" | "datos") => setParams(t === "home" ? {} : { tab: t }, { replace: true });
   const canManage = hasPermission("promo:update");
   const [open, setOpen] = useState<string | null>(null);
   const [device, setDevice] = useState<Device>("desktop");
@@ -80,13 +84,14 @@ export default function StorefrontHomePage() {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold text-gray-900">Tienda</h1>
-          <p className="text-sm text-gray-500">Escoge qué ve la clienta al entrar, en qué orden y con qué fotos.</p>
+          <p className="text-sm text-gray-500">Escoge qué ve la clienta al entrar, y los datos de tu tienda.</p>
         </div>
-        <RefreshButton status={tab === "banners" ? bannersStatus : status} lastFetch={lastFetch} onRefresh={() => (tab === "banners" ? refreshBanners() : dirty ? setConfirm("refresh") : refresh())} />
+        <RefreshButton status={tab === "datos" ? settings.status : tab === "banners" ? bannersStatus : status} lastFetch={tab === "datos" ? settings.lastFetch : lastFetch}
+          onRefresh={() => (tab === "banners" ? refreshBanners() : (tab === "datos" ? settings.dirty : dirty) ? setConfirm("refresh") : tab === "datos" ? settings.refresh() : refresh())} />
       </div>
 
       <div className="flex gap-1 border-b border-gray-200" role="tablist" aria-label="Tienda">
-        {([["home", "Home", dirty], ["banners", "Banners", editingDirty]] as const).map(([k, label, pending]) => (
+        {([["home", "Home", dirty], ["banners", "Banners", editingDirty], ["datos", "Mi tienda", settings.dirty]] as const).map(([k, label, pending]) => (
           <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
             className={`px-4 py-2 text-sm border-b-2 -mb-px inline-flex items-center gap-2 ${tab === k ? "border-emerald-600 text-emerald-700 font-medium" : "border-transparent text-gray-600 hover:text-gray-900"}`}>
             {label}{pending && <span className="w-2 h-2 rounded-full bg-amber-500" title="Cambios sin guardar" />}
@@ -95,6 +100,7 @@ export default function StorefrontHomePage() {
       </div>
 
       {tab === "banners" && <BannersTab canManage={canManage} />}
+      {tab === "datos" && <StoreSettingsTab canManage={canManage} />}
       {tab === "home" && <>
 
       {status === "error" && (
@@ -177,8 +183,8 @@ export default function StorefrontHomePage() {
         onCancel={() => setConfirm(null)} onConfirm={() => { setConfirm(null); void run("publish", publish, "El home ya está publicado"); }} />
       <ConfirmDialog isOpen={confirm === "discard"} title="¿Descartar los cambios?" message={home?.publishedAt ? "El borrador regresa a lo que está publicado." : "El borrador regresa a como empezó."} confirmLabel="Descartar" variant="destructive"
         onCancel={() => setConfirm(null)} onConfirm={() => { setConfirm(null); void run("discard", discard, "Cambios descartados"); }} />
-      <ConfirmDialog isOpen={confirm === "refresh"} title="Tienes cambios sin guardar" message="Si actualizas, se pierden y se carga el último borrador guardado." confirmLabel="Actualizar de todos modos" variant="destructive"
-        onCancel={() => setConfirm(null)} onConfirm={() => { setConfirm(null); void refresh(); }} />
+      <ConfirmDialog isOpen={confirm === "refresh"} title="Tienes cambios sin guardar" message="Si actualizas, se pierden y se carga lo último guardado." confirmLabel="Actualizar de todos modos" variant="destructive"
+        onCancel={() => setConfirm(null)} onConfirm={() => { setConfirm(null); void (tab === "datos" ? settings.refresh() : refresh()); }} />
       <ConfirmDialog isOpen={typeof confirm === "object" && confirm !== null} title="¿Quitar esta sección?" message="Se quita del borrador. Si solo quieres esconderla, apágala. Los banners no se borran." confirmLabel="Quitar" variant="destructive"
         onCancel={() => setConfirm(null)} onConfirm={() => { if (confirm && typeof confirm === "object") { const id = confirm.remove; setBlocks((p) => p.filter((b) => b.id !== id)); } setConfirm(null); }} />
     </div>

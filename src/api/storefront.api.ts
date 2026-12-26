@@ -2,6 +2,7 @@
 import { createApiClient } from "./http";
 import { uploadToSignedUrl, generateUniqueFileName } from "../app/services/uploadProvider";
 import type { Banner, BannerContent, BannerSpace, Block, StorefrontHome } from "../app/types/storefront";
+import type { StoreSettings, StoreSettingsView } from "../app/types/storeSettings";
 
 const apiFetch = createApiClient(
   (import.meta.env.VITE_CATALOG_BASE_URL as string | undefined) ?? "/api/catalog-products"
@@ -39,6 +40,13 @@ export const setBannerActive = (id: string, active: boolean, spaceId?: string) =
 
 export const deleteBanner = (id: string) =>
   apiFetch<BannersView>(`/storefront/banners/${id}`, { method: "DELETE", label: "storefront.banners.delete" });
+
+// ─── Mi tienda ────────────────────────────────────────────────────────────────
+export const getSettings = async () =>
+  (await apiFetch<Data<StoreSettingsView>>("/storefront/settings", { label: "storefront.settings" })).data;
+
+export const saveSettings = async (settings: StoreSettings, revision: number) =>
+  (await apiFetch<Data<StoreSettingsView>>("/storefront/settings", { method: "PUT", label: "storefront.settings.save", body: JSON.stringify({ settings, revision }) })).data;
 
 // ─── Fotos ────────────────────────────────────────────────────────────────────
 const MAX_SIDE = 2400;
