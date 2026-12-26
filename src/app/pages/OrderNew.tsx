@@ -1,769 +1,178 @@
-// src/app/pages/OrderNew.tsx
-import { useState } from "react";
-import { useNavigate } from "react-router-dom";
-import { ArrowLeft, Plus, Trash2, Search, X, ShoppingBag } from "lucide-react";
+// Pedido manual. Celular: cinco tarjetas que se deslizan (Producto → Talla → Nota → Cliente → Cobro).
+// Escritorio: productos a la izquierda y la nota a la derecha.
+import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { useNavigate } from "react-router";
+import { ArrowLeft, Loader2, X } from "lucide-react";
 import { useOrders } from "../store/OrdersContext";
 import { useProducts } from "../store/ProductsContext";
-import { useCustomers } from "../store/CustomersContext";
+import { useAuth } from "../store/AuthContext";
+import { useToast } from "../store/ToastContext";
+import { useEnsureLoaded } from "../hooks/useEnsureLoaded";
+import { useIsMobile } from "../components/ui/use-mobile";
+import { buildCatalog, money, type PickProduct } from "../components/orders/new/catalog";
+import { toOrderBody, useOrderDraft } from "../components/orders/new/useOrderDraft";
+import { StepDeck, StepTabs, type DeckStep } from "../components/orders/new/StepDeck";
 import {
-  CreateOrderBody,
-  OrderItemDTO,
-  OrderCustomer,
-  OrderShippingAddress,
-  PaymentMethod,
-  OrderChannel,
-  OrderStatus,
-} from "../services/ordersApi";
-import { useEnsureLoaded } from '../hooks/useEnsureLoaded';
+  CustomerFields, DeliveryFields, OptionPicker, OrderLines, PaymentFields, piecesLabel, ProductPicker, TotalsSummary,
+} from "../components/orders/new/parts";
 
-// ─── Helpers ──────────────────────────────────────────────────────────────────
-
-const fmt = (n: number) =>
-  new Intl.NumberFormat("es-MX", { style: "currency", currency: "MXN" }).format(
-    n,
-  );
-
-function computeTotals(
-  items: OrderItemDTO[],
-  shipping: number,
-  discount: number,
-) {
-  const subtotal = items.reduce((s, i) => s + i.unitPrice * i.qty, 0);
-  const total = Math.max(0, subtotal + shipping - discount);
-  return { subtotal, total };
-}
-
-// ─── Tipos locales ────────────────────────────────────────────────────────────
-
-interface DraftItem extends OrderItemDTO {
-  _key: string;
-  stock: number;
-}
-
-// ─── Componente ───────────────────────────────────────────────────────────────
+const LINES = 2, PAYMENT = 4;
 
 export default function OrderNew() {
   const navigate = useNavigate();
+  const isMobile = useIsMobile();
+  const { showToast } = useToast();
+  const { currentUser } = useAuth();
   const { createOrder } = useOrders();
-  const { products } = useProducts();
-  const { ensureLoaded: ensureProducts } = useProducts();
-  useEnsureLoaded(ensureProducts);
-  const { customers } = useCustomers();
+  const { products, status, error: loadError, refresh, ensureLoaded } = useProducts();
+  useEnsureLoaded(ensureLoaded);
 
-  // ── Estado del formulario ─────────────────────────────────────────────────
+  const api = useOrderDraft(currentUser?.id ?? "");
+  const { draft, problems, totals } = api;
+  const catalog = useMemo(() => buildCatalog(products), [products]);
 
-  const [customer, setCustomer] = useState<OrderCustomer>({
-    name: "",
-    phone: "",
-    email: "",
-  });
-  const [items, setItems] = useState<DraftItem[]>([]);
-  const [paymentMethod, setPm] = useState<PaymentMethod>("CASH");
-  const [channel, setChannel] = useState<OrderChannel>("MANUAL");
-  const [status, setStatus] = useState<OrderStatus>("PLACED");
-  const [shipping, setShipping] = useState(0);
-  const [discount, setDiscount] = useState(0);
-  const [notes, setNotes] = useState("");
-  const [shippingAddr, setAddr] = useState<OrderShippingAddress>({ cp: "" });
-
-  // Búsqueda de cliente existente
-  const [customerSearch, setCustomerSearch] = useState("");
-  const [showCustomerList, setShowCustomerList] = useState(false);
-
-  // Búsqueda de productos
-  const [productSearch, setProductSearch] = useState("");
-  const [showProductSearch, setShowProductSearch] = useState(false);
-
-  const [saving, setSaving] = useState(false);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [colorKey, setColorKey] = useState<string | null>(null);
+  const [step, setStep] = useState(0);
+  const [seen, setSeen] = useState(0);
+  const [tried, setTried] = useState(false); // ya se intentó crear: se marca lo que falta
+  const [saving, setSaving] = useState<"order" | "draft" | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  // ── Totales reactivos ─────────────────────────────────────────────────────
+  const open = catalog.find((p) => p.id === openId) ?? null;
+  // Escritorio: si el producto se tocó muy abajo, se sube a sus tallas
+  const panel = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!openId || isMobile || !panel.current) return;
+    if (panel.current.getBoundingClientRect().top < 80) panel.current.scrollIntoView({ block: "start" });
+  }, [openId, isMobile]);
+  const go = (n: number) => { setStep(n); setSeen((s) => Math.max(s, n)); };
 
-  const { subtotal, total } = computeTotals(items, shipping, discount);
-
-  // ── Cliente ───────────────────────────────────────────────────────────────
-
-  const filteredCustomers =
-    customerSearch.length >= 2
-      ? customers
-          .filter(
-            (c) =>
-              c.name.toLowerCase().includes(customerSearch.toLowerCase()) ||
-              c.phone?.includes(customerSearch) ||
-              c.email?.toLowerCase().includes(customerSearch.toLowerCase()),
-          )
-          .slice(0, 6)
-      : [];
-
-  const selectCustomer = (c: (typeof customers)[0]) => {
-    setCustomer({
-      id: c.id,
-      name: c.name,
-      phone: c.phone ?? "",
-      email: c.email ?? "",
-    });
-    setCustomerSearch(c.name);
-    setShowCustomerList(false);
+  const openProduct = (p: PickProduct, color?: string) => {
+    if (p.single) { api.add(p.single); return; }
+    setOpenId(p.id);
+    // El color que se buscó; si no, el primero que tenga existencia
+    setColorKey(color ?? p.colors.find((c) => c.options.some((o) => o.stock > 0))?.key ?? p.colors[0]?.key ?? null);
+    go(1);
   };
 
-  // ── Productos ─────────────────────────────────────────────────────────────
-
-  // Aplanar productos con variantes para el buscador
-  const flatProducts = products.flatMap((p) =>
-    p.variants && p.variants.length > 0
-      ? p.variants.map((v) => ({
-          productId: p.id,
-          variantId: v.id,
-          nameSnapshot:
-            p.variants!.length > 1
-              ? `${p.name}${v.size ? ` — T.${v.size}` : ""}${v.color ? ` ${v.color}` : ""}`
-              : p.name,
-          skuSnapshot: v.sku,
-          size: v.size,
-          color: v.color,
-          unitPrice: v.price ?? p.price ?? 0,
-          unitCost: v.cost ?? p.cost,
-          stock: v.stock ?? 0,
-          _key: v.id,
-        }))
-      : [
-          {
-            productId: p.id,
-            variantId: undefined,
-            nameSnapshot: p.name,
-            skuSnapshot: p.sku,
-            size: undefined,
-            color: undefined,
-            unitPrice: p.price ?? 0,
-            unitCost: p.cost,
-            stock: p.stock ?? 0,
-            _key: p.id,
-          },
-        ],
-  );
-
-  const filteredProducts =
-    productSearch.length >= 1
-      ? flatProducts
-          .filter(
-            (p) =>
-              p.nameSnapshot
-                .toLowerCase()
-                .includes(productSearch.toLowerCase()) ||
-              p.skuSnapshot
-                ?.toLowerCase()
-                .includes(productSearch.toLowerCase()),
-          )
-          .slice(0, 8)
-      : [];
-
-  const addProduct = (p: (typeof flatProducts)[0]) => {
-    if (p.stock === 0) return; // sin stock — no agregar
-    setItems((prev) => {
-      const existing = prev.find((i) => i._key === p._key);
-      if (existing && existing.qty >= p.stock) return prev; // ya al tope
-      if (existing) {
-        return prev.map((i) =>
-          i._key === p._key ? { ...i, qty: i.qty + 1 } : i,
-        );
-      }
-      return [
-        ...prev,
-        {
-          stock: p.stock, // ← agregar este campo
-          _key: p._key,
-          productId: p.productId,
-          variantId: p.variantId,
-          nameSnapshot: p.nameSnapshot,
-          skuSnapshot: p.skuSnapshot,
-          size: p.size,
-          color: p.color,
-          unitPrice: p.unitPrice,
-          unitCost: p.unitCost,
-          qty: 1,
-          optionsSnapshot:
-            p.size || p.color
-              ? {
-                  ...(p.size ? { size: p.size } : {}),
-                  ...(p.color ? { color: p.color } : {}),
-                }
-              : undefined,
-        },
-      ];
-    });
-    setProductSearch("");
-    setShowProductSearch(false);
-  };
-
-  const updateQty = (key: string, qty: number) => {
-    if (qty <= 0) return removeItem(key);
-    setItems((prev) =>
-      prev.map((i) =>
-        i._key !== key ? i : { ...i, qty: Math.min(qty, i.stock) },
-      ),
-    );
-  };
-
-  const updatePrice = (key: string, price: number) => {
-    setItems((prev) =>
-      prev.map((i) => (i._key === key ? { ...i, unitPrice: price } : i)),
-    );
-  };
-
-  const removeItem = (key: string) => {
-    setItems((prev) => prev.filter((i) => i._key !== key));
-  };
-
-  // ── Submit ────────────────────────────────────────────────────────────────
-
-  const handleSubmit = async () => {
-    if (!customer.name.trim())
-      return setError("El nombre del cliente es requerido.");
-    if (items.length === 0) return setError("Agrega al menos un producto.");
-    if (shipping === undefined || isNaN(shipping)) return setError('Ingresa el costo de envío (0 si es gratis).');
-
+  const save = async (kind: "order" | "draft") => {
+    if (saving) return;
+    const [where, message] = problems.product ? [0, problems.product] : problems.lines ? [LINES, problems.lines] : problems.payment ? [PAYMENT, problems.payment] : [null, null];
+    if (message) { setTried(true); setError(message); if (where !== null) go(where); return; }
     setError(null);
-    setSaving(true);
-
-    const body: CreateOrderBody = {
-      customer: {
-        id: customer.id,
-        name: customer.name.trim(),
-        phone: customer.phone?.trim() || undefined,
-        email: customer.email?.trim() || undefined,
-      },
-      items: items.map(({ _key, ...rest }) => rest),
-      status,
-      paymentMethod,
-      channel,
-      shipping,
-      discountTotal: discount || undefined,
-      notes: notes.trim() || undefined,
-      shippingAddress: shippingAddr.cp ? shippingAddr : undefined,
-    };
-
+    setSaving(kind);
     try {
-      const order = await createOrder(body);
-      // reset form
-      setCustomer({ name: "", phone: "", email: "" });
-      setItems([]);
-      setShipping(0);
-      setDiscount(0);
-      setNotes("");
-      setAddr({ cp: "" });
-      setCustomerSearch("");
+      const order = await createOrder(toOrderBody(draft, kind === "draft" ? "DRAFT" : draft.paid ? "PAID" : "PLACED"));
+      api.reset();
+      showToast("success", kind === "draft" ? `Borrador ${order.orderNumber} guardado` : `Pedido ${order.orderNumber} creado`);
       navigate(`/orders/${order.id}`);
-    } catch (err: any) {
-      setError(err?.message ?? "Error al crear el pedido");
+    } catch (err) {
+      setError((err as { message?: string } | null)?.message || "No se pudo crear el pedido. Intenta de nuevo.");
     } finally {
-      setSaving(false);
+      setSaving(null);
     }
   };
+  // El aviso se quita solo cuando ya se corrigió
+  const pending = problems.product ?? problems.lines ?? problems.payment;
+  useEffect(() => { if (!pending) { setTried(false); setError(null); } }, [pending]);
 
-  // ─────────────────────────────────────────────────────────────────────────
+  const clear = () => {
+    if (!window.confirm("¿Vaciar este pedido? Se borra lo que llevas.")) return;
+    api.reset(); setOpenId(null); setStep(0); setSeen(0); setError(null); setTried(false);
+  };
+  const dirty = draft.lines.length > 0 || !!(draft.name || draft.phone);
+
+  const productPicker = (gridClass: string, onManual?: () => void, autoFocus = false) => (
+    <ProductPicker catalog={catalog} api={api} selectedId={isMobile ? null : openId} onOpen={openProduct} gridClass={gridClass} onManual={onManual} autoFocus={autoFocus}
+      loading={status === "loading" || status === "idle"} error={loadError} onRetry={refresh} />
+  );
+  const errorBox = error && <p role="alert" className="p-3 rounded-lg bg-red-50 border border-red-200 text-sm text-red-800">{error}</p>;
+  const spin = <Loader2 className="w-4 h-4 animate-spin" />;
+  const primary = "min-h-12 rounded-xl bg-emerald-700 text-white font-bold hover:bg-emerald-800 disabled:opacity-60 flex items-center justify-center gap-2";
+  const secondary = "min-h-12 rounded-xl border border-gray-300 bg-white text-gray-900 font-semibold hover:bg-gray-50 disabled:opacity-60 flex items-center justify-center gap-2";
+
+  if (isMobile) {
+    const visited = (n: number) => n < seen || (n === seen && n !== step);
+    const state = (n: number, bad: boolean, good: boolean): DeckStep["state"] => (!visited(n) && !(tried && bad) ? "idle" : bad ? "warn" : good ? "ok" : "idle");
+    const has = draft.lines.length > 0;
+    const optionLabel = open?.optionLabel ?? "Talla";
+    const steps: DeckStep[] = [
+      { id: "product", tab: "Producto", title: "¿Qué se lleva?", state: state(0, !!problems.product && (tried || seen >= LINES), has),
+        content: productPicker("grid-cols-2", () => { api.addManual(); go(LINES); }) },
+      { id: "option", tab: optionLabel, title: open?.colors.some((c) => c.name) ? `Color y ${optionLabel.toLowerCase()}` : optionLabel, state: state(1, false, has),
+        content: open
+          ? <><OptionPicker product={open} colorKey={colorKey} onColor={setColorKey} api={api} optionClass="grid-cols-3" />
+              <button type="button" onClick={() => go(0)} className="w-full min-h-11 rounded-lg border border-dashed border-gray-400 text-sm font-semibold text-gray-700">+ Otro producto</button></>
+          : <><p className="text-sm text-gray-600">Elige un producto y aquí salen sus opciones.</p>
+              <button type="button" onClick={() => go(0)} className={`w-full ${secondary}`}>Ver productos</button></> },
+      { id: "lines", tab: "Nota", title: "Tu nota", state: state(LINES, !!problems.lines, has), content: <OrderLines api={api} showErrors={tried} /> },
+      { id: "customer", tab: "Cliente", title: "Cliente y entrega", state: state(3, false, !!(draft.name || draft.phone)),
+        content: <><CustomerFields api={api} /><DeliveryFields api={api} /></> },
+      { id: "payment", tab: "Cobro", title: "Cobro", state: state(PAYMENT, !!problems.payment, true),
+        content: <><PaymentFields api={api} /><TotalsSummary api={api} /></> },
+    ];
+    const last = step === steps.length - 1;
+    return createPortal(
+      <div role="dialog" aria-modal="true" aria-label="Nuevo pedido" className="fixed inset-0 z-40 h-dvh bg-slate-200 text-gray-900 flex flex-col">
+        <header className="shrink-0 px-3 pt-[max(0.5rem,env(safe-area-inset-top))] pb-1 space-y-2">
+          <div className="flex items-center gap-1">
+            <button type="button" aria-label="Salir (se queda guardado)" onClick={() => navigate("/orders")} className="w-11 h-11 -ml-1 flex items-center justify-center"><X className="w-5 h-5" /></button>
+            <h1 className="text-lg font-bold">Nuevo pedido</h1>
+            {dirty && <button type="button" onClick={clear} className="ml-auto min-h-11 px-3 text-sm font-semibold text-gray-700">Vaciar</button>}
+          </div>
+          <StepTabs steps={steps} step={step} onStep={go} />
+        </header>
+        <StepDeck steps={steps} step={step} onStep={go} />
+        <footer className="shrink-0 bg-white border-t border-gray-300 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] space-y-2.5">
+          {errorBox}
+          <div className="flex items-baseline justify-between" aria-live="polite"><span className="text-sm text-gray-700">{piecesLabel(draft, totals.pieces)}</span><b className="text-xl">{money(totals.total)}</b></div>
+          {last ? (
+            <div className="grid grid-cols-2 gap-2">
+              <button type="button" disabled={!!saving} onClick={() => save("draft")} className={secondary}>{saving === "draft" && spin}Borrador</button>
+              <button type="button" disabled={!!saving} onClick={() => save("order")} className={primary}>{saving === "order" && spin}Crear pedido</button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-3 gap-2">
+              <button type="button" disabled={step === 0} onClick={() => go(step - 1)} className={secondary}>Anterior</button>
+              <button type="button" onClick={() => go(step + 1)} className="col-span-2 min-h-12 rounded-xl bg-gray-900 text-white font-bold">Siguiente: {steps[step + 1].tab}</button>
+            </div>
+          )}
+        </footer>
+      </div>,
+      document.body,
+    );
+  }
 
   return (
-    <div className="p-6 max-w-4xl mx-auto space-y-5">
-      {/* Header */}
+    <div className="max-w-7xl mx-auto space-y-5">
       <div className="flex items-center gap-3">
-        <button
-          onClick={() => navigate("/orders")}
-          className="p-1.5 text-gray-500 hover:text-gray-700 hover:bg-gray-100 rounded-lg transition"
-        >
-          <ArrowLeft size={18} />
-        </button>
-        <div>
-          <h1 className="text-xl font-bold text-gray-900">Nuevo pedido</h1>
-          <p className="text-xs text-gray-500">
-            Creación manual desde el dashboard
-          </p>
-        </div>
+        <button type="button" aria-label="Volver a Pedidos" onClick={() => navigate("/orders")} className="p-2 text-gray-600 hover:bg-gray-100 rounded-lg"><ArrowLeft className="w-5 h-5" /></button>
+        <h1 className="text-2xl font-bold text-gray-900">Nuevo pedido</h1>
+        {dirty && <button type="button" onClick={clear} className="ml-auto min-h-10 px-3 rounded-lg text-sm font-semibold text-gray-700 hover:bg-gray-100">Vaciar</button>}
       </div>
-
-      {error && (
-        <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-sm text-red-700">
-          {error}
+      <div className="grid gap-5 items-start lg:grid-cols-[minmax(0,1fr)_400px]">
+        <div className="min-w-0 space-y-4">
+          {open && (
+            <section ref={panel} aria-label="Color y talla" className="scroll-mt-24 rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
+              <OptionPicker product={open} colorKey={colorKey} onColor={setColorKey} api={api} optionClass="grid-cols-[repeat(auto-fill,minmax(88px,1fr))]" />
+            </section>
+          )}
+          {productPicker("grid-cols-[repeat(auto-fill,minmax(150px,1fr))]", undefined, true)}
         </div>
-      )}
-
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-        {/* ── Columna izquierda: cliente + dirección + config ── */}
-        <div className="space-y-4">
-          {/* Cliente */}
-          <div className="bg-white rounded-xl border border-gray-200 p-4 shadow-sm space-y-3">
-            <h2 className="text-xs font-semibold text-gray-500 uppercase tracking-wide">
-              Cliente
-            </h2>
-
-            {/* Buscar cliente existente */}
-            <div className="relative">
-              <div className="relative">
-                <Search
-                  size={14}
-                  className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400"
-                />
-                <input
-                  type="text"
-                  placeholder="Buscar cliente existente…"
-                  value={customerSearch}
-                  onChange={(e) => {
-                    setCustomerSearch(e.target.value);
-                    setShowCustomerList(true);
-                  }}
-                  onFocus={() => setShowCustomerList(true)}
-                  className="w-full pl-8 pr-3 py-1.5 text-sm border border-gray-300 rounded-lg
-                             focus:outline-none focus:ring-2 focus:ring-blue-500"
-                />
-              </div>
-              {showCustomerList && filteredCustomers.length > 0 && (
-                <div
-                  className="absolute z-10 w-full mt-1 bg-white border border-gray-200
-                                rounded-lg shadow-lg overflow-hidden"
-                >
-                  {filteredCustomers.map((c) => (
-                    <button
-                      key={c.id}
-                      onClick={() => selectCustomer(c)}
-                      className="w-full text-left px-3 py-2 hover:bg-gray-50 transition"
-                    >
-                      <p className="text-sm font-medium text-gray-900">
-                        {c.name}
-                      </p>
-                      <p className="text-xs text-gray-500">
-                        {c.phone ?? c.email}
-                      </p>
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            <div className="text-xs text-gray-400 text-center">
-              — o ingresa manualmente —
-            </div>
-
-            {/* Campos manuales */}
-            <input
-              type="text"
-              placeholder="Nombre completo *"
-              value={customer.name}
-              onChange={(e) =>
-                setCustomer((p) => ({ ...p, name: e.target.value }))
-              }
-              className="w-full px-3 py-1.5 text-sm border border-gray-300 rounded-lg
-                         focus:outline-none focus:ring-2 focus:ring-blue-500"
-            />
-            <input
-              type="tel"
-              placeholder="Teléfono"
-              value={customer.phone ?? ""}
-              onChange={(e) =>
-                setCustomer((p) => ({ ...p, phone: e.target.value }))
-              }
-              className="w-full px-3 py-1.5 text-sm border border-gray-300 rounded-lg
-                         focus:outline-none focus:ring-2 focus:ring-blue-500"
-            />
-            <input
-              type="email"
-              placeholder="Email"
-              value={customer.email ?? ""}
-              onChange={(e) =>
-                setCustomer((p) => ({ ...p, email: e.target.value }))
-              }
-              className="w-full px-3 py-1.5 text-sm border border-gray-300 rounded-lg
-                         focus:outline-none focus:ring-2 focus:ring-blue-500"
-            />
+        <section aria-label="Nota" className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm space-y-5 lg:sticky lg:top-20 lg:max-h-[calc(100dvh-6rem)] lg:overflow-y-auto">
+          <OrderLines api={api} showErrors={tried} />
+          <CustomerFields api={api} />
+          <DeliveryFields api={api} />
+          <PaymentFields api={api} />
+          <TotalsSummary api={api} />
+          {errorBox}
+          <div className="grid grid-cols-2 gap-2">
+            <button type="button" disabled={!!saving} onClick={() => save("draft")} className={secondary}>{saving === "draft" && spin}Guardar borrador</button>
+            <button type="button" disabled={!!saving} onClick={() => save("order")} className={primary}>{saving === "order" && spin}Crear pedido</button>
           </div>
-
-          {/* Configuración del pedido */}
-          <div className="bg-white rounded-xl border border-gray-200 p-4 shadow-sm space-y-3">
-            <h2 className="text-xs font-semibold text-gray-500 uppercase tracking-wide">
-              Configuración
-            </h2>
-
-            <div>
-              <label className="block text-xs text-gray-600 mb-1">
-                Estado inicial
-              </label>
-              <select
-                value={status}
-                onChange={(e) => setStatus(e.target.value as OrderStatus)}
-                className="w-full text-sm border border-gray-300 rounded-lg px-2 py-1.5
-                           focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white"
-              >
-                <option value="DRAFT">Borrador</option>
-                <option value="PLACED">Confirmado</option>
-                <option value="PAID">Pagado</option>
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs text-gray-600 mb-1">
-                Método de pago
-              </label>
-              <select
-                value={paymentMethod}
-                onChange={(e) => setPm(e.target.value as PaymentMethod)}
-                className="w-full text-sm border border-gray-300 rounded-lg px-2 py-1.5
-                           focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white"
-              >
-                <option value="CASH">Efectivo</option>
-                <option value="TRANSFER">Transferencia</option>
-                <option value="CARD_LINK">Link tarjeta</option>
-                <option value="CARD_TERMINAL">Terminal</option>
-                <option value="OTHER">Otro</option>
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs text-gray-600 mb-1">Canal</label>
-              <select
-                value={channel}
-                onChange={(e) => setChannel(e.target.value as OrderChannel)}
-                className="w-full text-sm border border-gray-300 rounded-lg px-2 py-1.5
-                           focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white"
-              >
-                <option value="MANUAL">Manual (Dash)</option>
-                <option value="ONLINE">Online (SF)</option>
-              </select>
-            </div>
-          </div>
-
-          {/* Dirección de envío (opcional) */}
-          <div className="bg-white rounded-xl border border-gray-200 p-4 shadow-sm space-y-3">
-            <h2 className="text-xs font-semibold text-gray-500 uppercase tracking-wide">
-              Envío{" "}
-              <span className="font-normal text-gray-400">(opcional)</span>
-            </h2>
-            <input
-              type="text"
-              placeholder="Código postal"
-              value={shippingAddr.cp}
-              onChange={(e) => setAddr((p) => ({ ...p, cp: e.target.value }))}
-              className="w-full px-3 py-1.5 text-sm border border-gray-300 rounded-lg
-                         focus:outline-none focus:ring-2 focus:ring-blue-500"
-            />
-            <input
-              type="text"
-              placeholder="Calle y número"
-              value={shippingAddr.line1 ?? ""}
-              onChange={(e) =>
-                setAddr((p) => ({ ...p, line1: e.target.value }))
-              }
-              className="w-full px-3 py-1.5 text-sm border border-gray-300 rounded-lg
-                         focus:outline-none focus:ring-2 focus:ring-blue-500"
-            />
-            <div className="grid grid-cols-2 gap-2">
-              <input
-                type="text"
-                placeholder="Ciudad"
-                value={shippingAddr.city ?? ""}
-                onChange={(e) =>
-                  setAddr((p) => ({ ...p, city: e.target.value }))
-                }
-                className="w-full px-3 py-1.5 text-sm border border-gray-300 rounded-lg
-                           focus:outline-none focus:ring-2 focus:ring-blue-500"
-              />
-              <input
-                type="text"
-                placeholder="Estado"
-                value={shippingAddr.state ?? ""}
-                onChange={(e) =>
-                  setAddr((p) => ({ ...p, state: e.target.value }))
-                }
-                className="w-full px-3 py-1.5 text-sm border border-gray-300 rounded-lg
-                           focus:outline-none focus:ring-2 focus:ring-blue-500"
-              />
-            </div>
-            <input
-              type="text"
-              placeholder="Referencias"
-              value={shippingAddr.reference ?? ""}
-              onChange={(e) =>
-                setAddr((p) => ({ ...p, reference: e.target.value }))
-              }
-              className="w-full px-3 py-1.5 text-sm border border-gray-300 rounded-lg
-                         focus:outline-none focus:ring-2 focus:ring-blue-500"
-            />
-          </div>
-
-          {/* Notas */}
-          <div className="bg-white rounded-xl border border-gray-200 p-4 shadow-sm">
-            <h2 className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">
-              Notas
-            </h2>
-            <textarea
-              rows={3}
-              placeholder="Instrucciones especiales, notas internas…"
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              className="w-full px-3 py-1.5 text-sm border border-gray-300 rounded-lg resize-none
-                         focus:outline-none focus:ring-2 focus:ring-blue-500"
-            />
-          </div>
-        </div>
-
-        {/* ── Columna derecha: productos + totales ── */}
-        <div className="lg:col-span-2 space-y-4">
-          {/* Buscador de productos */}
-          <div className="bg-white rounded-xl border border-gray-200 p-4 shadow-sm">
-            <div className="flex items-center justify-between mb-3">
-              <h2 className="text-xs font-semibold text-gray-500 uppercase tracking-wide">
-                Productos
-              </h2>
-              <button
-                onClick={() => setShowProductSearch((v) => !v)}
-                className="flex items-center gap-1.5 text-xs text-blue-600 hover:text-blue-800 transition"
-              >
-                <Plus size={14} />
-                Agregar producto
-              </button>
-            </div>
-
-            {showProductSearch && (
-              <div className="mb-3 relative">
-                <div className="relative">
-                  <Search
-                    size={14}
-                    className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400"
-                  />
-                  <input
-                    autoFocus
-                    type="text"
-                    placeholder="Buscar por nombre o SKU…"
-                    value={productSearch}
-                    onChange={(e) => setProductSearch(e.target.value)}
-                    className="w-full pl-8 pr-8 py-1.5 text-sm border border-blue-400 rounded-lg
-                               focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  />
-                  <button
-                    onClick={() => {
-                      setProductSearch("");
-                      setShowProductSearch(false);
-                    }}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
-                  >
-                    <X size={14} />
-                  </button>
-                </div>
-
-                {filteredProducts.length > 0 && (
-                  <div
-                    className="absolute z-10 w-full mt-1 bg-white border border-gray-200
-                                  rounded-lg shadow-lg overflow-hidden"
-                  >
-                    {filteredProducts.map((p) => (
-                      <button
-                        key={p._key}
-                        onClick={() => addProduct(p)}
-                        className="w-full text-left px-3 py-2 hover:bg-gray-50 transition
-                                   flex items-center justify-between"
-                      >
-                        <div>
-                          <p className="text-sm font-medium text-gray-900">
-                            {p.nameSnapshot}
-                          </p>
-                          {p.skuSnapshot && (
-                            <p className="text-xs text-gray-400 font-mono">
-                              {p.skuSnapshot}
-                            </p>
-                          )}
-                        </div>
-                        <div className="text-right flex-shrink-0 ml-4">
-                          <p className="text-sm font-semibold text-gray-800">
-                            {fmt(p.unitPrice)}
-                          </p>
-                          <p className="text-xs text-gray-400">
-                            Stock: {p.stock}
-                          </p>
-                        </div>
-                      </button>
-                    ))}
-                  </div>
-                )}
-
-                {productSearch.length >= 1 && filteredProducts.length === 0 && (
-                  <p className="mt-2 text-xs text-gray-400 text-center py-2">
-                    Sin resultados para "{productSearch}"
-                  </p>
-                )}
-              </div>
-            )}
-
-            {/* Lista de items */}
-            {items.length === 0 ? (
-              <div className="py-10 text-center text-gray-300">
-                <ShoppingBag size={32} className="mx-auto mb-2" />
-                <p className="text-sm">Sin productos agregados</p>
-              </div>
-            ) : (
-              <div className="space-y-2">
-                {items.map((item) => (
-                  <div
-                    key={item._key}
-                    className="flex items-start gap-3 p-3 bg-gray-50 rounded-lg border border-gray-100"
-                  >
-                    <div className="flex-1 min-w-0">
-                      <p className="text-sm font-medium text-gray-900 truncate">
-                        {item.nameSnapshot}
-                      </p>
-                      <div className="flex items-center gap-2 mt-0.5 flex-wrap">
-                        {item.skuSnapshot && (
-                          <span className="text-xs text-gray-400 font-mono">
-                            {item.skuSnapshot}
-                          </span>
-                        )}
-                        {item.size && (
-                          <span
-                            className="text-xs bg-white border border-gray-200 text-gray-600
-                                          px-1.5 py-0.5 rounded"
-                          >
-                            T.{item.size}
-                          </span>
-                        )}
-                        {item.color && (
-                          <span
-                            className="text-xs bg-white border border-gray-200 text-gray-600
-                   px-1.5 py-0.5 rounded"
-                          >
-                            {item.color}
-                          </span>
-                        )}
-                        {item.qty >= item.stock && (
-                          <span className="text-xs text-amber-600 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded">
-                            Máx. disponible ({item.stock})
-                          </span>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Precio editable */}
-                    <div className="flex items-center gap-1 flex-shrink-0">
-                      <span className="text-xs text-gray-400">$</span>
-                      <input
-                        type="number"
-                        min={0}
-                        value={item.unitPrice}
-                        onChange={(e) =>
-                          updatePrice(item._key, Number(e.target.value))
-                        }
-                        className="w-20 text-sm text-right border border-gray-200 rounded px-1.5 py-0.5
-                                   focus:outline-none focus:ring-1 focus:ring-blue-400 bg-white"
-                      />
-                    </div>
-
-                    {/* Cantidad */}
-                    <div className="flex items-center gap-1 flex-shrink-0">
-                      <button
-                        onClick={() => updateQty(item._key, item.qty - 1)}
-                        className="w-6 h-6 rounded border border-gray-200 text-gray-500
-                                   hover:bg-gray-200 transition text-sm leading-none flex items-center justify-center"
-                      >
-                        −
-                      </button>
-                      <span className="w-6 text-center text-sm font-medium">
-                        {item.qty}
-                      </span>
-                      <button
-                        onClick={() => updateQty(item._key, item.qty + 1)}
-                        disabled={item.qty >= item.stock}
-                        className="w-6 h-6 rounded border border-gray-200 text-gray-500
-             hover:bg-gray-200 transition text-sm leading-none
-             flex items-center justify-center disabled:opacity-30
-             disabled:cursor-not-allowed"
-                      >
-                        +
-                      </button>
-                    </div>
-
-                    {/* Line total */}
-                    <div className="text-sm font-semibold text-gray-800 w-20 text-right flex-shrink-0">
-                      {fmt(item.unitPrice * item.qty)}
-                    </div>
-
-                    <button
-                      onClick={() => removeItem(item._key)}
-                      className="text-gray-300 hover:text-red-500 transition flex-shrink-0"
-                    >
-                      <Trash2 size={15} />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* Totales */}
-          <div className="bg-white rounded-xl border border-gray-200 p-4 shadow-sm space-y-3">
-            <h2 className="text-xs font-semibold text-gray-500 uppercase tracking-wide">
-              Resumen
-            </h2>
-
-            <div className="flex justify-between text-sm">
-              <span className="text-gray-500">Subtotal</span>
-              <span className="font-medium">{fmt(subtotal)}</span>
-            </div>
-
-            {/* Envío editable */}
-            <div className="flex items-center justify-between">
-              <span className="text-sm text-gray-500">Costo de envío</span>
-              <div className="flex items-center gap-1">
-                <span className="text-xs text-gray-400">$</span>
-                <input
-                  type="number"
-                  min={0}
-                  placeholder="0"
-                  value={shipping === 0 ? '' : shipping}
-                  onChange={e => setShipping(e.target.value === '' ? 0 : Number(e.target.value))}
-                  className="w-24 text-sm text-right border border-gray-200 rounded px-2 py-0.5
-                             focus:outline-none focus:ring-1 focus:ring-blue-400"
-                />
-              </div>
-            </div>
-
-            {/* Descuento editable */}
-            <div className="flex items-center justify-between">
-              <span className="text-sm text-gray-500">Descuento</span>
-              <div className="flex items-center gap-1">
-                <span className="text-xs text-gray-400">−$</span>
-                <input
-                  type="number"
-                  min={0}
-                  value={discount}
-                  onChange={(e) => setDiscount(Number(e.target.value))}
-                  className="w-24 text-sm text-right border border-gray-200 rounded px-2 py-0.5
-                             focus:outline-none focus:ring-1 focus:ring-blue-400"
-                />
-              </div>
-            </div>
-
-            <div className="flex justify-between text-base font-bold pt-2 border-t border-gray-200">
-              <span>Total</span>
-              <span className="text-gray-900">{fmt(total)}</span>
-            </div>
-
-            {/* Submit */}
-            <button
-              onClick={handleSubmit}
-              disabled={saving || items.length === 0 || !customer.name.trim()}
-              className="w-full py-2.5 bg-blue-600 text-white rounded-lg font-medium text-sm
-                         hover:bg-blue-700 transition disabled:opacity-50 disabled:cursor-not-allowed
-                         flex items-center justify-center gap-2"
-            >
-              {saving ? (
-                <>
-                  <span className="w-4 h-4 border-2 border-white/40 border-t-white rounded-full animate-spin" />
-                  Creando pedido…
-                </>
-              ) : (
-                <>
-                  <Plus size={16} />
-                  Crear pedido
-                </>
-              )}
-            </button>
-          </div>
-        </div>
+        </section>
       </div>
     </div>
   );
